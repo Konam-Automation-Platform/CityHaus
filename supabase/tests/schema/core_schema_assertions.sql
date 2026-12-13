@@ -10,6 +10,7 @@ DECLARE
     'verification_records','reports','admin_audit_logs'
   ];
   actual_tables text[];
+  all_public_tables text[];
   t text;
   p text;
   v_user uuid := gen_random_uuid();
@@ -36,9 +37,18 @@ BEGIN
     RAISE EXCEPTION 'Expected all 11 CityHaus core tables; found %', actual_tables;
   END IF;
 
-  IF (SELECT count(*) FROM pg_tables WHERE schemaname='public'
-      AND tablename = ANY(expected_tables)) <> 11 THEN
-    RAISE EXCEPTION 'Expected exactly 11 core tables';
+  SELECT array_agg(c.relname::text ORDER BY c.relname::text)
+    INTO all_public_tables
+    FROM pg_class c
+    JOIN pg_namespace n ON n.oid=c.relnamespace
+   WHERE n.nspname='public'
+     AND c.relkind IN ('r','p')
+     AND NOT c.relispartition;
+
+  IF all_public_tables IS DISTINCT FROM (
+    SELECT array_agg(value ORDER BY value) FROM unnest(expected_tables) AS u(value)
+  ) THEN
+    RAISE EXCEPTION 'Public schema must contain exactly the 11 approved CityHaus tables; found %', all_public_tables;
   END IF;
 
   FOREACH t IN ARRAY expected_tables LOOP
