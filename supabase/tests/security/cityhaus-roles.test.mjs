@@ -1,57 +1,64 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  cityHausRolesFromAppMetadata,
+  cityHausRolesFromAuthUser,
   hasCityHausRole,
 } from "../../functions/_shared/cityhaus-roles.mjs";
 
 test("recognizes an explicitly assigned moderator role", () => {
-  assert.equal(hasCityHausRole({ cityhaus_roles: ["moderator"] }, "moderator"), true);
-  assert.equal(hasCityHausRole({ cityhaus_roles: ["moderator"] }, "administrator"), false);
+  const user = { app_metadata: { cityhaus_roles: ["moderator"] } };
+  assert.equal(hasCityHausRole(user, "moderator"), true);
+  assert.equal(hasCityHausRole(user, "administrator"), false);
 });
 
 test("recognizes administrator only when explicitly assigned", () => {
-  assert.equal(hasCityHausRole({ cityhaus_roles: ["administrator"] }, "administrator"), true);
-  assert.equal(hasCityHausRole({ cityhaus_roles: ["moderator"] }, "administrator"), false);
+  const user = { app_metadata: { cityhaus_roles: ["administrator"] } };
+  assert.equal(hasCityHausRole(user, "administrator"), true);
+  assert.equal(hasCityHausRole({ app_metadata: { cityhaus_roles: ["moderator"] } }, "administrator"), false);
 });
 
-test("does not treat user_metadata-shaped values as app_metadata roles", () => {
-  const userMetadata = { cityhaus_roles: ["administrator"] };
-  assert.deepEqual(cityHausRolesFromAppMetadata(userMetadata), ["administrator"]);
-  // The request handler contract supplies user.app_metadata only. A complete
-  // user object or user_metadata object is not an app_metadata value.
-  const completeUser = {
+test("never reads staff roles from user_metadata", () => {
+  const user = {
     app_metadata: {},
-    user_metadata: { cityhaus_roles: ["administrator"] },
+    user_metadata: { cityhaus_roles: ["administrator", "moderator"] },
   };
-  assert.equal(hasCityHausRole(completeUser, "administrator"), false);
+  assert.deepEqual(cityHausRolesFromAuthUser(user), []);
+  assert.equal(hasCityHausRole(user, "administrator"), false);
+  assert.equal(hasCityHausRole(user, "moderator"), false);
 });
 
-test("fails closed for missing, null and malformed app_metadata", () => {
-  for (const value of [undefined, null, "moderator", 7, [], {}]) {
-    assert.deepEqual(cityHausRolesFromAppMetadata(value), []);
+test("fails closed for missing, null and malformed Auth user/app metadata", () => {
+  for (const value of [undefined, null, "user", 7, [], {}]) {
+    assert.deepEqual(cityHausRolesFromAuthUser(value), []);
   }
-  assert.deepEqual(cityHausRolesFromAppMetadata({ cityhaus_roles: "administrator" }), []);
-  assert.deepEqual(cityHausRolesFromAppMetadata({ cityhaus_roles: null }), []);
+  for (const appMetadata of [undefined, null, "metadata", 7, [], {}]) {
+    assert.deepEqual(cityHausRolesFromAuthUser({ app_metadata: appMetadata }), []);
+  }
+  assert.deepEqual(cityHausRolesFromAuthUser({ app_metadata: { cityhaus_roles: "administrator" } }), []);
+  assert.deepEqual(cityHausRolesFromAuthUser({ app_metadata: { cityhaus_roles: null } }), []);
 });
 
 test("ignores unknown roles and non-string values", () => {
-  assert.deepEqual(
-    cityHausRolesFromAppMetadata({
+  const user = {
+    app_metadata: {
       cityhaus_roles: ["moderator", "superuser", 42, null, "administrator"],
-    }),
-    ["administrator", "moderator"],
-  );
-  assert.equal(hasCityHausRole({ cityhaus_roles: ["superuser"] }, "administrator"), false);
+    },
+  };
+  assert.deepEqual(cityHausRolesFromAuthUser(user), ["administrator", "moderator"]);
+  assert.equal(hasCityHausRole({ app_metadata: { cityhaus_roles: ["superuser"] } }, "administrator"), false);
 });
 
-test("does not grant roles from inherited properties", () => {
-  const metadata = Object.create({ cityhaus_roles: ["administrator"] });
-  assert.deepEqual(cityHausRolesFromAppMetadata(metadata), []);
+test("does not grant roles from inherited user or metadata properties", () => {
+  const inheritedMetadata = Object.create({ cityhaus_roles: ["administrator"] });
+  const user = Object.create({
+    app_metadata: { cityhaus_roles: ["administrator"] },
+  });
+  assert.deepEqual(cityHausRolesFromAuthUser(user), []);
+  assert.deepEqual(cityHausRolesFromAuthUser({ app_metadata: inheritedMetadata }), []);
 });
 
 test("rejects unknown requested role names", () => {
-  const metadata = { cityhaus_roles: ["administrator", "moderator"] };
-  assert.equal(hasCityHausRole(metadata, "superuser"), false);
-  assert.equal(hasCityHausRole(metadata, ""), false);
+  const user = { app_metadata: { cityhaus_roles: ["administrator", "moderator"] } };
+  assert.equal(hasCityHausRole(user, "superuser"), false);
+  assert.equal(hasCityHausRole(user, ""), false);
 });
