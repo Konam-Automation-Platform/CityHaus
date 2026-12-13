@@ -1,0 +1,117 @@
+name: CityHaus local Supabase compatibility
+# All database assertions run only against the disposable CI stack.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - implementation/i0-environment-schema-definition
+      - test/cityhaus-local-auth-integration
+    paths:
+      - "supabase/**"
+      - ".github/workflows/cityhaus-local-supabase.yml"
+      - "docs/phase1/i0-environment-and-schema-definition-review.md"
+  pull_request:
+    branches:
+      - phase1/supabase-db-foundation
+      - implementation/i0-environment-schema-definition
+    paths:
+      - "supabase/**"
+      - ".github/workflows/cityhaus-local-supabase.yml"
+      - "docs/phase1/i0-environment-and-schema-definition-review.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  # workflow_dispatch has no pull_request number; use the ref as a safe fallback.
+  group: cityhaus-local-supabase-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  local-postgres-17:
+    name: Disposable local Supabase / PostgreSQL 17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out pull-request code
+        uses: actions/checkout@v6
+
+      - name: Install pinned Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      - name: Verify CLI version
+        shell: bash
+        run: |
+          set -euo pipefail
+          cli_version="$(supabase --version)"
+          echo "Supabase CLI: $cli_version"
+          case "$cli_version" in
+            *3.5.0*) ;;
+            *) echo "::error::Expected Supabase CLI 3.5.0, received: $cli_version"; exit 1 ;;
+          esac
+
+      - name: Install Deno for Edge Function authorization tests
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Start disposable local Supabase stack
+        run: supabase start
+
+      - name: Reset only the disposable local database
+        run: supabase db reset
+
+      - name: Assert local PostgreSQL major version is 17
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | awk '/^supabase_db_/ { print; exit }')"
+          if [[ -z "$db_container" ]]; then
+            echo "::error::Supabase local database container was not found"
+            docker ps --format '{{.Names}}'
+            exit 1
+          fi
+          server_version="$(docker exec "$db_container" psql -U postgres -d postgres -Atqc 'SHOW server_version;')"
+          echo "Local PostgreSQL server_version: $server_version"
+          case "$server_version" in
+            17.*) echo "PostgreSQL 17 compatibility check passed." ;;
+            *) echo "::error::Expected PostgreSQL 17, received: $server_version"; exit 1 ;;
+          esac
+
+      - name: Assert CityHaus core schema and integrity constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          db_container="$(docker ps --format '{{.Names}}' | awk '/^supabase_db_/ { print; exit }')"
+          if [[ -z "$db_container" ]]; then
+            echo "::error::Supabase local database container was not found"
+            exit 1
+          fi
+          docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/schema/core_schema_assertions.sql
+
+      - name: Run staff-role parser denial tests
+        run: node --test supabase/tests/security/*.test.mjs
+
+      - name: Run staff authorization fail-closed unit tests
+        run: deno test --no-check supabase/tests/security/cityhaus-staff-authorization.test.ts
+
+      - name: Run local Supabase Auth integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="${API_URL:?Supabase API_URL unavailable}"
+          export SUPABASE_ANON_KEY="${ANON_KEY:?Supabase ANON_KEY unavailable}"
+          export SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY:?Supabase SERVICE_ROLE_KEY unavailable}"
+          node supabase/tests/integration/local-authz.integration.mjs
+
+      - name: Capture local stack status
+        if: always()
+        run: supabase status || true
+
+      - name: Stop disposable local stack
+        if: always()
+        run: supabase stop --no-backup || true
