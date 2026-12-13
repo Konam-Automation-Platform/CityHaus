@@ -85,6 +85,9 @@ jobs:
           fi
           docker exec -i "$db_container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 < supabase/tests/schema/core_schema_assertions.sql
 
+      - name: Run staff-role parser denial tests
+        run: node --test supabase/tests/security/*.test.mjs
+
       - name: Capture local stack status
         if: always()
         run: supabase status || true
