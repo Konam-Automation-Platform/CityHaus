@@ -1,10 +1,20 @@
 // Pure parser for CityHaus staff roles.
-// Callers MUST pass app_metadata from a fresh server-side Auth getUser() result.
-// Never pass JWT-decoded claims, cached session users, or user_metadata here.
+// Callers MUST pass the fresh user object returned by a server-side Auth getUser() call.
+// Never pass a JWT-decoded claim object or a cached client session user.
 
 const ALLOWED_CITYHAUS_ROLES = new Set(["moderator", "administrator"]);
 
-export function cityHausRolesFromAppMetadata(appMetadata) {
+export function cityHausRolesFromAuthUser(authUser) {
+  if (
+    authUser === null ||
+    typeof authUser !== "object" ||
+    Array.isArray(authUser) ||
+    !Object.hasOwn(authUser, "app_metadata")
+  ) {
+    return [];
+  }
+
+  const appMetadata = authUser.app_metadata;
   if (
     appMetadata === null ||
     typeof appMetadata !== "object" ||
@@ -22,7 +32,7 @@ export function cityHausRolesFromAppMetadata(appMetadata) {
   ))].sort();
 }
 
-export function hasCityHausRole(appMetadata, requiredRole) {
+export function hasCityHausRole(authUser, requiredRole) {
   if (
     typeof requiredRole !== "string" ||
     !ALLOWED_CITYHAUS_ROLES.has(requiredRole)
@@ -30,5 +40,5 @@ export function hasCityHausRole(appMetadata, requiredRole) {
     return false;
   }
 
-  return cityHausRolesFromAppMetadata(appMetadata).includes(requiredRole);
+  return cityHausRolesFromAuthUser(authUser).includes(requiredRole);
 }
