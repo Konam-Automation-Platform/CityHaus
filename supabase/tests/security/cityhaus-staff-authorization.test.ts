@@ -1,4 +1,4 @@
-import { assertEquals } from "jsr:@std/assert@1";
+import assert from "node:assert/strict";
 import { authorizeCityHausStaffRequest } from "../../functions/_shared/cityhaus-staff-authorization.ts";
 
 Deno.test("Auth lookup exception fails closed", async () => {
@@ -8,7 +8,7 @@ Deno.test("Auth lookup exception fails closed", async () => {
     getUser: async () => { throw new Error("Auth unavailable"); },
     getProfileStatus: async () => ({ status: "active" }),
   });
-  assertEquals(result, {
+  assert.deepEqual(result, {
     authorized: false,
     status: 401,
     reason: "auth_lookup_failed",
@@ -26,8 +26,8 @@ Deno.test("Auth API error or missing user fails closed", async () => {
       getUser,
       getProfileStatus: async () => ({ status: "active" }),
     });
-    assertEquals(result.authorized, false);
-    if (!result.authorized) assertEquals(result.status, 401);
+    assert.deepEqual(result.authorized, false);
+    if (!result.authorized) assert.deepEqual(result.status, 401);
   }
 });
 
@@ -40,8 +40,8 @@ Deno.test("user_metadata cannot grant a staff role", async () => {
     }),
     getProfileStatus: async () => ({ status: "active" }),
   });
-  assertEquals(result.authorized, false);
-  if (!result.authorized) assertEquals(result.status, 403);
+  assert.deepEqual(result.authorized, false);
+  if (!result.authorized) assert.deepEqual(result.status, 403);
 });
 
 Deno.test("inactive profiles are denied even when the fresh Auth user has a staff role", async () => {
@@ -53,8 +53,8 @@ Deno.test("inactive profiles are denied even when the fresh Auth user has a staf
     }),
     getProfileStatus: async () => ({ status: "suspended" }),
   });
-  assertEquals(result.authorized, false);
-  if (!result.authorized) assertEquals(result.status, 403);
+  assert.deepEqual(result.authorized, false);
+  if (!result.authorized) assert.deepEqual(result.status, 403);
 });
 
 Deno.test("profile lookup failures fail closed", async () => {
@@ -66,8 +66,8 @@ Deno.test("profile lookup failures fail closed", async () => {
     }),
     getProfileStatus: async () => { throw new Error("database unavailable"); },
   });
-  assertEquals(result.authorized, false);
-  if (!result.authorized) assertEquals(result.status, 503);
+  assert.deepEqual(result.authorized, false);
+  if (!result.authorized) assert.deepEqual(result.status, 503);
 });
 
 Deno.test("administrator does not implicitly satisfy moderator capability", async () => {
@@ -79,6 +79,6 @@ Deno.test("administrator does not implicitly satisfy moderator capability", asyn
     }),
     getProfileStatus: async () => ({ status: "active" }),
   });
-  assertEquals(result.authorized, false);
-  if (!result.authorized) assertEquals(result.status, 403);
+  assert.deepEqual(result.authorized, false);
+  if (!result.authorized) assert.deepEqual(result.status, 403);
 });
