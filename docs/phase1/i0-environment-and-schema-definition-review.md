@@ -370,3 +370,11 @@ Design deliverables:
 8. A threat-led negative test matrix covering cross-provider reads/writes, role spoofing, direct table access, hidden/unverified listings, expired/revoked guest tokens, evidence path traversal, moderator/admin separation and audit tampering.
 
 Open decisions must be labelled rather than guessed. In particular, do not infer role assignment/bootstrap, whether moderators may read all guest contact details, retention periods, evidence download rules, or public contact visibility beyond the already approved explicit opt-in fields. Keep implementation closed by default until each decision is resolved.
+
+## 11. Staff authorization architecture decision
+
+The staff role model is now decided: use server-controlled Supabase Auth `app_metadata.cityhaus_roles` for `moderator` and `administrator`, with provider identity continuing to come from the existing relational profile/provider mapping. No roles table is added; the approved core schema remains exactly 11 public tables.
+
+Sensitive staff operations must fetch the current Auth user with `auth.getUser(accessToken)` for each request and inspect only the fresh user's `app_metadata`. Do not authorize from JWT claims, cached sessions or `user_metadata`; already-issued JWTs can retain stale role claims after revocation. Therefore staff roles must not be checked in RLS policies using token metadata. The accepted lifecycle and security contract is documented in [authorization-contract.md](authorization-contract.md).
+
+A pure fail-closed role parser and denial tests have been added. The local CI workflow now runs those Node tests and the SQL schema assertion additionally enforces that the public schema contains exactly the approved 11 base tables. Edge Function integration tests, RLS policy tests and service-role scoping tests remain future local-only gates.
