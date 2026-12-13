@@ -1,6 +1,6 @@
 # CityHaus I-0 — Environment Compatibility and Exact Schema Definition Review
 
-**Status:** I-0 environment validation PASS; I-1 closed core schema implemented and locally verified  
+**Status:** I-0 environment validation PASS; I-1 closed core schema and lifecycle-integrity regression suite implemented and locally verified  
 **Baseline:** Owner-approved Batches 1–13 and Batch 14 implementation-readiness plan  
 **Parent:** `phase1/supabase-db-foundation`  
 **Scope:** Environment evidence and exact schema-definition review only  
@@ -26,7 +26,7 @@ The approved inventory remains exactly 11 core tables:
 
 Supporting views, indexes, constraints, triggers, functions and Storage objects do not expand this inventory.
 
-**I-0 result: PASS. I-1 local schema validation: PASS.** GitHub Actions run #11 completed successfully on 2026-12-12 against commit `805da4fe29009c1ee153f68a6b9c57e7aa494319`. The workflow installed the pinned Supabase CLI 3.5.0, started a disposable local Supabase stack, reset the local database from repository migrations, asserted PostgreSQL 17, executed the CityHaus core schema assertions, captured stack status and stopped the stack. The database reported PostgreSQL 17.12. This is local CI evidence, not a hosted database test. No workflow or code was added to `main`.
+**I-0 result: PASS. I-1 local schema validation: PASS.** GitHub Actions run #11 validated the original closed schema against commit `805da4fe29009c1ee153f68a6b9c57e7aa494319`. Follow-on lifecycle-integrity regression tests were added in commit `b22d669fc6e7f7677dcb45c60159d13d8a94cda9` and **run #15 passed** against that exact commit on 2026-12-13. Run #15 installed and version-checked Supabase CLI 3.5.0, started a disposable local Supabase stack, reset only the local database from repository migrations, asserted PostgreSQL 17, executed the expanded CityHaus schema assertions, captured stack status and stopped the stack. Every job step completed successfully; the database major-version assertion and schema tests passed. This is local CI evidence, not a hosted database test. No workflow or code was added to `main`.
 
 ## 2. Environment compatibility register
 
@@ -328,7 +328,7 @@ I-0 acceptance criteria are satisfied by run #11: the workflow is isolated to a 
 
 I-1 has implemented the exact 11-table closed core schema with foreign keys, checks, indexes, timestamp triggers, append-only audit-log protection and the Province → District → LLG → Ward hierarchy trigger. RLS is enabled and forced on all 11 tables; `anon` and `authenticated` table privileges are revoked and no client policies are present. The complete local schema assertion script passed in CI #11.
 
-The next engineering gate is a focused cross-table and lifecycle integrity review. It must distinguish mechanical integrity rules from unresolved product workflow decisions. Access-control policies, trusted anonymous operations, administrator authorization, Storage and Auth remain separate design and test gates.
+The cross-table and lifecycle integrity review is complete for the constraints currently encoded in the schema. The regression suite now explicitly rejects incomplete property, verification and report review metadata, and incomplete reservation response metadata. Run #15 passed these tests. This validates database consistency only; it does not define who may perform the corresponding transitions. The next engineering gate is a separate, local-only access-control design: role and capability matrix, public-read eligibility, provider ownership, guest-token operations, moderator/admin authority, private evidence access, audit boundaries, deny-by-default grants and a threat-led test plan. No policies or trusted endpoints are implemented by that design stage.
 
 ## 8. Authorization boundary
 
@@ -341,3 +341,32 @@ The owner has authorized local-only implementation preparation. This branch is l
 - merging PR #2, this branch or any other preparation branch.
 
 Any future hosted operation and production deployment require separate explicit approval. A passing CI run does not imply merge or deployment approval.
+
+
+## 9. Lifecycle integrity regression evidence
+
+The migration enforces paired reviewer identity and review timestamp for properties, verification records and reports. Reservation response text, responding profile and response timestamp must be present together; the `responded` status also requires the response metadata. These constraints were already present in the migration; the follow-on change added behavioural regression cases rather than duplicating the constraints.
+
+The expanded assertion script verifies that:
+- a property review timestamp without a reviewer is rejected;
+- a verification review timestamp without a reviewer is rejected;
+- a report review timestamp without a reviewer is rejected; and
+- a reservation response without its responding profile and timestamp is rejected.
+
+**GitHub Actions run #15: PASS** — [run details](https://github.com/Konam-Automation-Platform/CityHaus/actions/runs/48948071546), commit `b22d669fc6e7f7677dcb45c60159d13d8a94cda9`. The disposable stack started, the clean local reset succeeded, PostgreSQL 17 was confirmed, all schema assertions passed, status was captured and the stack was stopped. This is not hosted Supabase validation.
+
+## 10. Next gate — access-control design (not implementation)
+
+The access-control design must translate the existing product and privacy boundaries into explicit, testable authorization rules before any RLS policy, grant, RPC or Edge Function is implemented.
+
+Design deliverables:
+1. A role/capability matrix separating anonymous visitors, authenticated guests, providers, moderators and administrators. Authentication alone must never imply moderation or administrator authority.
+2. A data-access matrix for each of the 11 tables and any narrowly defined public projection. Public browsing must expose only approved-and-active properties whose provider account is active, whose authoritative verification outcome is verified, and which are not under an administrative hold.
+3. Provider ownership rules: a provider may access only their own provider profile, properties, images, verification submissions and provider-facing enquiries; provider-supplied identifiers must not be trusted to establish ownership.
+4. Guest enquiry operations: public submission only through a trusted operation; recipient/provider identity derived from the selected property; guest read-back only through a high-entropy raw token returned once and stored only as a hash; enforce expiry and revocation on every read.
+5. Moderation and administration: separate moderator review capability from administrator account/security capabilities; all decisions and privileged changes must be audited; no self-approval or provider elevation path.
+6. Verification evidence: private storage only, with narrowly authorized provider upload/read and reviewer access; no public object URLs or broad bucket listing.
+7. Audit log rules: trusted inserts, append-only behavior, no provider/guest access, and narrowly scoped administrator reads; action, target and context allowlists remain a blocker until finalized.
+8. A threat-led negative test matrix covering cross-provider reads/writes, role spoofing, direct table access, hidden/unverified listings, expired/revoked guest tokens, evidence path traversal, moderator/admin separation and audit tampering.
+
+Open decisions must be labelled rather than guessed. In particular, do not infer role assignment/bootstrap, whether moderators may read all guest contact details, retention periods, evidence download rules, or public contact visibility beyond the already approved explicit opt-in fields. Keep implementation closed by default until each decision is resolved.
