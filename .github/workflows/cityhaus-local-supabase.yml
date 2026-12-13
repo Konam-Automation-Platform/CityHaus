@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - implementation/i0-environment-schema-definition
+      - test/cityhaus-local-auth-integration
     paths:
       - "supabase/**"
       - ".github/workflows/cityhaus-local-supabase.yml"
@@ -51,6 +52,11 @@ jobs:
             *) echo "::error::Expected Supabase CLI 3.5.0, received: $cli_version"; exit 1 ;;
           esac
 
+      - name: Install Deno for Edge Function authorization tests
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       - name: Start disposable local Supabase stack
         run: supabase start
 
@@ -87,6 +93,19 @@ jobs:
 
       - name: Run staff-role parser denial tests
         run: node --test supabase/tests/security/*.test.mjs
+
+      - name: Run staff authorization fail-closed unit tests
+        run: deno test --allow-env supabase/tests/security/cityhaus-staff-authorization.test.ts
+
+      - name: Run local Supabase Auth integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="${API_URL:?Supabase API_URL unavailable}"
+          export SUPABASE_ANON_KEY="${ANON_KEY:?Supabase ANON_KEY unavailable}"
+          export SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY:?Supabase SERVICE_ROLE_KEY unavailable}"
+          node supabase/tests/integration/local-authz.integration.mjs
 
       - name: Capture local stack status
         if: always()
