@@ -1,0 +1,188 @@
+# CityHaus Phase 1 — Access-Control Design (Pre-implementation)
+
+**Status:** Design baseline for review; not an authorization implementation  
+**Scope:** Local/repository-only design for the approved Phase 1 schema  
+**Prerequisite:** I-1 closed schema and lifecycle-integrity CI passed (run #15)  
+**Hosted boundary:** No hosted Supabase access, migration, policy, grant, Auth, Storage, secret, or deployment change is authorized.
+
+## 1. Security objectives and invariants
+
+1. Default deny: the existing closed schema remains closed until each capability is explicitly granted through a reviewed policy or trusted server operation.
+2. Authentication is identity, not authority. A valid Supabase user is not automatically a provider, moderator, or administrator.
+3. Every provider-owned operation is scoped from the authenticated identity to its server-verified provider_profiles row. Never trust a caller-supplied provider/profile/owner ID as proof of ownership.
+4. Public browsing exposes only a deliberately allowlisted projection of eligible listings, never unrestricted base-table rows.
+5. Guest enquiry submission and token read-back are trusted operations, not direct anonymous table access.
+6. Verification evidence and private account, guest, reporter, and reviewer data remain private.
+7. Privileged decisions are auditable. Audit records remain append-only and are written in the same trusted transaction as the action where practical.
+8. No provider can approve their own property or verification, grant themselves a role, or alter reviewer/audit metadata.
+9. A report is not itself a suspension or moderation decision.
+10. This document defines access boundaries; it does not silently settle product or operational decisions identified below.
+
+## 2. Principals and capabilities
+
+| Principal | Identity / qualification | Allowed capability envelope | Explicitly not implied |
+|---|---|---|---|
+| Anonymous visitor | No authenticated identity | Read public listing projection and public catalogue data; initiate guest enquiry/report only through rate-limited trusted operations | No base-table reads/writes, no provider/private data, no role |
+| Guest-token holder | Possesses the raw high-entropy token for one enquiry | Read back only that enquiry through a trusted token-verification operation while token is valid and unrevoked | No account, no access to other enquiries, no general guest role |
+| Authenticated account holder | Valid Auth identity mapped to profiles.id | Own account/profile operations that are separately approved | No provider/moderator/admin powers merely from login |
+| Provider | Authenticated account linked to one provider_profiles row | Own provider profile, properties, property images, own verification submissions and own provider-facing enquiries, subject to field-level restrictions and workflow | No other provider's rows; no approval, suspension override, role assignment, audit mutation or private reviewer notes |
+| Moderator | Authenticated account with a separately provisioned moderator capability | Review authorized properties, verification submissions and reports; make allowed decisions through trusted audited operations | No automatic administrator/security/bootstrap capability; no self-review; no unrestricted access to unrelated private data |
+| Administrator | Authenticated account with separately provisioned administrator capability | Manage privileged account/provider status, role provisioning and approved security/catalogue operations through audited trusted operations | No unlogged mutation, no bypass of immutable audit trail; no implied access beyond defined duties |
+
+**Unresolved role design:** The schema does not currently contain a roles table or approved role-provisioning mechanism. Do not infer role membership from profiles.account_status, email address, user metadata, client claims or possession of an Auth account. Decide whether roles are represented by a dedicated authorization table or another reviewed server-controlled mechanism before implementation. Define bootstrap, recovery, revocation, separation of duties and emergency access before any administrator is provisioned.
+
+**Guest distinction:** “Guest” is a per-enquiry token capability, not a global database role or authenticated user category.
+
+## 3. Public listing eligibility and projection
+
+### 3.1 Eligibility predicate
+
+A property may appear publicly only when all conditions are true:
+
+- properties.moderation_status = 'approved';
+- properties.publication_status = 'active';
+- its provider's profiles.account_status = 'active';
+- the provider's authoritative verification outcome is verified, determined from the most recent reviewed terminal verification submission (verified, rejected, expired) ordered by reviewed_at DESC, id DESC; and
+- neither the property nor provider is under an administrative hold (represented by the already approved suspended state; no second hold flag).
+
+The authoritative verification rule must be centralized in a trusted query/helper and tested. A pending/action_required submission does not supersede a still-valid prior verified outcome. An expired/rejected latest terminal outcome does.
+
+### 3.2 Public projection
+
+Expose only an explicit allowlist required for public discovery, such as approved property title/description/category, approved administrative location and locality display, capacity, PGK price/pricing basis, approved operational information, eligible property images and provider public display fields. Provider contact channels appear only when the corresponding public field is explicitly populated (the approved opt-in rule).
+
+Never expose through the public projection:
+- private profiles fields or account state details;
+- business legal name;
+- private contact channels not explicitly published;
+- moderation/reviewer metadata or internal notes;
+- verification records, evidence paths or evidence metadata;
+- reservation requests, guest contact/message/token fields;
+- reports, reporter identity or report explanation;
+- audit records.
+
+Do not expose address_text, precise coordinates or operational instructions until the precise public-field decision is confirmed against the approved product specification. If not explicitly approved for public display, omit them.
+
+**Implementation preference:** a narrowly defined read-only view or trusted read endpoint, with no direct anonymous base-table privileges. The exact mechanism is a later implementation choice after verifying view security semantics, underlying grants and RLS behavior on the pinned Supabase/PostgreSQL versions.
+
+## 4. Table-level access matrix
+
+Legend: **P** = public projection only; **O** = own rows/allowlisted fields; **T** = trusted operation only; **R** = separately authorized review; **A** = administrator-only trusted operation; **—** = no access.
+
+| Table | Anonymous | Guest token | Account holder | Provider | Moderator | Administrator |
+|---|---|---|---|---|---|---|
+| profiles | — | — | O (own safe fields only) | O (own safe fields only) | R only if required for an authorized case | A |
+| provider_profiles | P | — | — unless linked as own provider | O (own row; public fields separately allowlisted) | R limited to case need | A |
+| locations | P (active public hierarchy only) | P if needed for enquiry context | P | P | R/A for catalogue maintenance only if assigned | A |
+| properties | P | — | — | O (own rows; material edits follow re-review workflow) | R (authorized moderation cases) | A |
+| property_images | P (eligible property images only) | — | — | O (own property images) | R only when required for moderation | A |
+| amenities | P (active catalogue) | P if needed | P | P (active choices for own property) | R/A for catalogue decisions if assigned | A |
+| property_amenities | P (eligible properties only) | — | — | O (own property only; active amenities) | R with property case | A |
+| reservation_requests | T (submit only) | T (one enquiry read-back only) | — unless also provider | O (own recipient enquiries; approved response fields only) | Unresolved: no default access; approve exact case access and guest-field visibility | A only as explicitly necessary |
+| verification_records | — | — | — | O (own submissions; no internal reviewer notes or evidence content) | R (authorized review; evidence access separately gated) | A |
+| reports | T (submit only) | — | O only if an authenticated reporter view is later approved; default no read | — (no reporter identity/content access) | R (authorized case; reporter privacy protected) | A |
+| admin_audit_logs | — | — | — | — | — by default; only a separately approved audit capability | A read; T insert; no update/delete |
+
+This is a capability design matrix, not a promise that a given principal will receive direct SQL table privileges. Where a cell says T, access is through a narrowly scoped trusted operation and not a direct table grant.
+
+## 5. Provider ownership and field boundaries
+
+- Resolve auth.uid() to the corresponding profiles.id, then resolve the provider profile by its unique profile_id. Fail closed if either mapping is missing, ambiguous or inactive.
+- For every property/image/amenity/enquiry/verification operation, derive the owning provider from the database relationship. Ignore or cross-check any client-supplied owner identifier.
+- Provider reads and updates must include ownership predicates at the data boundary, not only in UI filtering.
+- Provider updates must be column-allowlisted. Restricted fields include moderation/publication states except explicitly approved submission/withdrawal transitions, reviewer identity/timestamps, provider account status, provider type, verification outcome, internal notes, token fields, guest-submitted fields and audit fields.
+- Material property edits must atomically remove public eligibility and require re-review according to the approved material-field rule. The precise transaction/workflow implementation remains to be designed and tested.
+- Provider response to an enquiry may change only the response fields and permitted status transition. Provider cannot change guest content, recipient, property, token hash, token expiry or token revocation.
+- Provider verification reads must not reveal internal_reviewer_notes or private evidence bytes outside the approved own-evidence capability.
+
+## 6. Guest enquiry and report operations
+
+### 6.1 Enquiry submission
+
+A trusted operation must:
+1. validate the selected property is currently eligible for public enquiry;
+2. derive the recipient provider_profile_id from that property server-side;
+3. validate required guest contact and request fields using approved limits (do not invent limits);
+4. apply abuse controls/rate limits and idempotency safeguards;
+5. generate a high-entropy token using a cryptographically secure random source;
+6. store only a one-way token verifier/hash and expiry; return the raw token once through the intended response channel;
+7. avoid logging raw token, guest contact details or message content; and
+8. create the enquiry and its audit/security event atomically where feasible.
+
+### 6.2 Enquiry read-back
+
+A trusted operation must hash/verify the presented token using a constant-time comparison where applicable, locate exactly one enquiry, enforce expiry and revocation on every read, and return only the guest-safe enquiry status/response fields. It must not reveal provider-only metadata, internal notes or other enquiries. Responses should avoid disclosing whether an unknown token corresponds to an existing enquiry.
+
+Token expiry duration, renewal, revocation events and guest response field allowlist remain to be finalized. Do not guess them.
+
+### 6.3 Reports
+
+Anonymous report submission is T only, with abuse controls and exactly one target. Reporter identity/contact must not be provider-visible. A report does not itself change property/provider eligibility. Any resulting action is a distinct moderator/admin decision and must be audited.
+
+## 7. Moderation, administration and audit
+
+- Moderation decisions execute through trusted operations with explicit capability checks, target-state validation, reviewer identity derived from the authenticated principal and an atomic audit insert.
+- A moderator must not review their own provider/property/verification submission or a case where they are the subject; exact conflict-of-interest policy needs approval.
+- Moderator authority and administrator authority must be separate. Moderator status must not permit role provisioning, account bootstrap, security configuration or arbitrary account suspension unless expressly approved.
+- Administrator role provisioning, revocation and recovery require a documented bootstrap and break-glass process. Never use a hard-coded user ID or client-controlled metadata as the sole authorization mechanism.
+- Audit inserts are trusted-only. API roles cannot update/delete audit rows. Audit context must be allowlisted and exclude credentials, raw guest tokens, verification document contents, guest contact details and reporter identity.
+- Audit action/target/context allowlists remain a blocker. No implementation should invent a generic unrestricted JSON audit payload.
+
+## 8. Private verification evidence
+
+- Evidence remains in a private bucket; public bucket or permanent public URLs are prohibited for verification documents.
+- Storage object path must be generated by trusted code and tied to provider and verification submission. Do not accept arbitrary bucket/path ownership from the client.
+- Enforce approved limits: PDF/JPEG/PNG, max five files per submission, 10 MiB each. Verify actual file bytes/content, not only extension or client MIME declaration.
+- Provider upload/read capability is limited to their own submission objects. Reviewer access is separately authorized and limited to a case under review.
+- No broad bucket listing, cross-provider object reads, public signed URLs or durable shared links.
+- Define whether moderators can download originals, whether previews/redaction are required, and how access is logged before implementing evidence access. Storage policies and retention remain separate gates.
+
+## 9. Threat-led negative test matrix
+
+| Threat / attempted bypass | Expected result | Required evidence |
+|---|---|---|
+| Anonymous direct SELECT on any base table | Denied | SQL/API privilege and RLS tests |
+| Anonymous direct INSERT/UPDATE/DELETE on core tables | Denied | SQL/API privilege tests |
+| Authenticated user changes client metadata to claim provider/moderator/admin | No privilege change | Auth claim spoofing tests |
+| Provider A reads or edits Provider B property/profile/image/verification/enquiry | Denied | Cross-tenant read/write tests |
+| Provider submits a forged provider_profile_id | Server derives owner; forged ID ignored/rejected | Trusted operation tests |
+| Provider attempts to approve own listing or verification | Denied | Role/transition tests |
+| Unverified, suspended or inactive provider listing is queried publicly | Omitted | Public predicate tests |
+| Approved listing becomes materially edited | Hidden pending re-review | Atomic transition tests |
+| Guest uses expired or revoked enquiry token | Denied | Boundary-time and revocation tests |
+| Guest token accesses a different enquiry | Denied | Cross-enquiry token tests |
+| Guessing/unknown token reveals record existence | No distinguishable sensitive response | Response-shape/timing review |
+| Upload path points to another provider/submission | Denied | Storage ownership tests |
+| Public URL retrieves private verification evidence | Denied | Anonymous Storage tests |
+| Moderator attempts role provisioning/admin-only action | Denied | Separation-of-duty tests |
+| Reviewer attempts self-review/conflicted case | Denied once conflict policy is approved | Conflict-of-interest tests |
+| Client inserts or alters audit records | Denied | Privilege and trigger tests |
+| API role updates/deletes an audit row | Denied | Append-only tests |
+| Audit context includes token/contact/document content | Rejected or redacted by trusted operation | Schema/operation validation tests |
+
+## 10. Decisions required before implementation
+
+The following must be resolved explicitly or kept disabled:
+1. Role storage and lifecycle: role table/claims model, bootstrap, recovery, revocation, emergency access and separation of duties.
+2. Moderator scope: assigned-case model, whether moderators may see guest contact details, and conflict-of-interest rules.
+3. Administrator scope: exact operations and whether any administrator may read all guest/report/evidence data.
+4. Public projection: confirm whether address text, precise coordinates, image metadata and operational instructions may be public.
+5. Guest token lifecycle: expiry duration, revocation rules, response fields and rate-limit thresholds.
+6. Provider workflow: exact permitted submission/withdrawal transitions and atomic hide/re-review behavior.
+7. Evidence review: reviewer download/preview rights, access logging and redaction.
+8. Audit allowlists: stable action names, target types and context keys.
+9. Retention and deletion: approved PNG legal/privacy schedule; no guessed retention period.
+10. Trusted runtime: Edge Function/server runtime, service-role secret custody, deployment and operational monitoring.
+
+## 11. Implementation sequence after design approval
+
+1. Resolve the decisions above and freeze a versioned authorization contract.
+2. Build a local role/capability test harness and negative tests before granting access.
+3. Implement narrow trusted read/write operations and public projections with explicit field allowlists.
+4. Add RLS policies and grants only for the direct row access actually required; keep trusted-only tables closed.
+5. Implement private Storage policies and evidence operations after evidence access decisions.
+6. Run local disposable Supabase CI with positive and negative authorization tests, including cross-provider isolation and public eligibility.
+7. Independently review the diff, tests, privilege inventory and failure behavior.
+8. Obtain explicit approval before any hosted migration, Auth/Storage configuration, secret changes, deployment or merge.
+
+**Current decision:** Continue with design refinement and local test planning only. Do not create policies, grants, role tables, RPCs, Edge Functions, Storage buckets/policies or hosted changes under this document alone.
