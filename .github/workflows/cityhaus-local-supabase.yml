@@ -88,6 +88,25 @@ jobs:
       - name: Run staff-role parser denial tests
         run: node --test supabase/tests/security/*.test.mjs
 
+      - name: Install Deno for local Auth integration tests
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Export disposable local Supabase test credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          {
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Run disposable local Auth integration tests
+        run: deno test --allow-env --allow-net supabase/tests/security/cityhaus-auth-integration.test.ts
+
       - name: Capture local stack status
         if: always()
         run: supabase status || true
