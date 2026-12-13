@@ -29,7 +29,7 @@
 | Moderator | Authenticated account with a separately provisioned moderator capability | Review authorized properties, verification submissions and reports; make allowed decisions through trusted audited operations | No automatic administrator/security/bootstrap capability; no self-review; no unrestricted access to unrelated private data |
 | Administrator | Authenticated account with separately provisioned administrator capability | Manage privileged account/provider status, role provisioning and approved security/catalogue operations through audited trusted operations | No unlogged mutation, no bypass of immutable audit trail; no implied access beyond defined duties |
 
-**Unresolved role design:** The schema does not currently contain a roles table or approved role-provisioning mechanism. Do not infer role membership from profiles.account_status, email address, user metadata, client claims or possession of an Auth account. Decide whether roles are represented by a dedicated authorization table or another reviewed server-controlled mechanism before implementation. Define bootstrap, recovery, revocation, separation of duties and emergency access before any administrator is provisioned.
+**Role architecture decision:** Use server-controlled Supabase Auth `app_metadata.cityhaus_roles` with the exact values `moderator` and `administrator`; no roles table is added, preserving the approved 11-table core. Provider status remains relational through `profiles` and `provider_profiles`. Every staff-only Edge Function must fetch the fresh Auth user with `auth.getUser(accessToken)` and read roles only from that returned user's `app_metadata`. Never authorize staff actions from JWT role claims, cached sessions or `user_metadata`. Since already-issued access tokens are stateless and may contain stale claims, no moderator/admin RLS policies may depend on JWT `app_metadata`. Role provisioning, owner-only administrator bootstrap/recovery, revocation behavior and tests are specified in `docs/phase1/authorization-contract.md`.
 
 **Guest distinction:** “Guest” is a per-enquiry token capability, not a global database role or authenticated user category.
 
@@ -185,4 +185,11 @@ The following must be resolved explicitly or kept disabled:
 7. Independently review the diff, tests, privilege inventory and failure behavior.
 8. Obtain explicit approval before any hosted migration, Auth/Storage configuration, secret changes, deployment or merge.
 
-**Current decision:** Continue with design refinement and local test planning only. Do not create policies, grants, role tables, RPCs, Edge Functions, Storage buckets/policies or hosted changes under this document alone.
+**Current decision:** The staff-role architecture is resolved in `docs/phase1/authorization-contract.md`. A pure fail-closed role parser and Node denial tests are now prepared. Continue with local-only authorization test harness and policy design. Do not add role tables, RLS staff-role checks, RPCs, production Edge Functions, Storage buckets/policies or hosted changes under this document alone.
+
+
+## 12. Accepted staff-role architecture
+
+The role-storage decision is no longer open: moderator and administrator membership uses server-controlled Supabase Auth `app_metadata.cityhaus_roles`; no additional core table is authorized. Staff-only operations must use a fresh Auth user lookup on every request. JWT claims and cached sessions are not a revocation-safe role source, so staff-role authorization must not be implemented in RLS policies that trust token metadata.
+
+See [Authorization Contract ADR-001](authorization-contract.md) for bootstrap, role lifecycle, service-role boundaries and required integration tests. The pure parser and denial tests are in `supabase/functions/_shared/cityhaus-roles.mjs` and `supabase/tests/security/cityhaus-roles.test.mjs`. These tests do not yet prove Edge Function request authentication, fresh-role lookup or service-role data scoping; those integration tests remain mandatory before staff endpoints are enabled.
