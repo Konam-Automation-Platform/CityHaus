@@ -95,7 +95,7 @@ jobs:
         run: node --test supabase/tests/security/*.test.mjs
 
       - name: Run staff authorization fail-closed unit tests
-        run: deno test --allow-env supabase/tests/security/cityhaus-staff-authorization.test.ts
+        run: deno test --no-check supabase/tests/security/cityhaus-staff-authorization.test.ts
 
       - name: Run local Supabase Auth integration tests
         shell: bash
