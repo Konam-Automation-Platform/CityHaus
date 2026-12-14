@@ -86,6 +86,9 @@ jobs:
         with:
           deno-version: v2.x
 
+      - name: Type-check deployable CityHaus review queue Edge Function
+        run: deno check --node-modules-dir=auto supabase/functions/cityhaus-review-queue/index.ts
+
       - name: Export disposable local Supabase test credentials
         shell: bash
         run: |
