@@ -190,7 +190,7 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
     });
     if (reportError) throw new Error("Queue test report setup failed.");
 
-    const functionUrl = url.replace(/\\/$/, "") + "/functions/v1/cityhaus-review-queue";
+    const functionUrl = url.replace(/\/$/, "") + "/functions/v1/cityhaus-review-queue";
     const callQueue = (token: string, method: "GET" | "POST", body?: Record<string, unknown>) =>
       fetch(functionUrl, {
         method,
