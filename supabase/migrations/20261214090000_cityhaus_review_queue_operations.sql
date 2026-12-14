@@ -29,6 +29,37 @@ begin
     raise exception 'Active staff profile required' using errcode = '42501';
   end if;
 
+  -- Direct case subjects cannot claim their own review case.
+  if p_case_type = 'property' and exists (
+    select 1
+      from public.properties p
+      join public.provider_profiles pp on pp.id = p.provider_profile_id
+     where p.id = p_case_id and pp.profile_id = p_actor_profile_id
+  ) then
+    return false;
+  elsif p_case_type = 'verification' and exists (
+    select 1
+      from public.verification_records vr
+      join public.provider_profiles pp on pp.id = vr.provider_profile_id
+     where vr.id = p_case_id and pp.profile_id = p_actor_profile_id
+  ) then
+    return false;
+  elsif p_case_type = 'report' and exists (
+    select 1
+      from public.reports r
+      left join public.properties p on p.id = r.property_id
+      left join public.provider_profiles property_owner on property_owner.id = p.provider_profile_id
+      left join public.provider_profiles reported_provider on reported_provider.id = r.provider_profile_id
+     where r.id = p_case_id
+       and (
+         r.reporter_profile_id = p_actor_profile_id
+         or property_owner.profile_id = p_actor_profile_id
+         or reported_provider.profile_id = p_actor_profile_id
+       )
+  ) then
+    return false;
+  end if;
+
   if p_case_type = 'property' then
     update public.properties
        set assigned_to_profile_id = p_actor_profile_id, assigned_at = v_now
