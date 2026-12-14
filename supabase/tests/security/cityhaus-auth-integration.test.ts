@@ -196,6 +196,7 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
         method,
         headers: {
           Authorization: "Bearer " + token,
+          apikey: anonKey,
           "Content-Type": "application/json",
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
