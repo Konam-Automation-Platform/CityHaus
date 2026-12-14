@@ -62,6 +62,7 @@ async function createUser(label, { appRoles = [], userRoles = [] } = {}) {
   assert.ok(profile.status === 201 || profile.status === 204, `profile insert failed: ${JSON.stringify(profile.data)}`);
 
   const signedIn = await request("/auth/v1/token?grant_type=password", {
+    method: "POST",
     body: { email, password },
   });
   assert.equal(signedIn.status, 200, `sign-in failed: ${JSON.stringify(signedIn.data)}`);
