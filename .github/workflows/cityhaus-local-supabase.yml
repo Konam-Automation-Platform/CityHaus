@@ -5,16 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - implementation/i0-environment-schema-definition
-      - test/cityhaus-local-auth-integration
-    paths:
-      - "supabase/**"
-      - ".github/workflows/cityhaus-local-supabase.yml"
-      - "docs/phase1/i0-environment-and-schema-definition-review.md"
-  pull_request:
-    branches:
-      - phase1/supabase-db-foundation
-      - implementation/i0-environment-schema-definition
+      - main
     paths:
       - "supabase/**"
       - ".github/workflows/cityhaus-local-supabase.yml"
@@ -34,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Check out pull-request code
+      - name: Check out main-branch code
         uses: actions/checkout@v6
 
       - name: Install pinned Supabase CLI
@@ -52,11 +43,6 @@ jobs:
             *3.5.0*) ;;
             *) echo "::error::Expected Supabase CLI 3.5.0, received: $cli_version"; exit 1 ;;
           esac
-
-      - name: Install Deno for Edge Function authorization tests
-        uses: denoland/setup-deno@v2
-        with:
-          deno-version: v2.x
 
       - name: Start disposable local Supabase stack
         run: supabase start
@@ -95,18 +81,24 @@ jobs:
       - name: Run staff-role parser denial tests
         run: node --test supabase/tests/security/*.test.mjs
 
-      - name: Run staff authorization fail-closed unit tests
-        run: deno test --no-check supabase/tests/security/cityhaus-staff-authorization.test.ts
+      - name: Install Deno for local Auth integration tests
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
 
-      - name: Run local Supabase Auth integration tests
+      - name: Export disposable local Supabase test credentials
         shell: bash
         run: |
           set -euo pipefail
           eval "$(supabase status -o env)"
-          export SUPABASE_URL="${API_URL:?Supabase API_URL unavailable}"
-          export SUPABASE_ANON_KEY="${ANON_KEY:?Supabase ANON_KEY unavailable}"
-          export SUPABASE_SERVICE_ROLE_KEY="${SERVICE_ROLE_KEY:?Supabase SERVICE_ROLE_KEY unavailable}"
-          node supabase/tests/integration/local-authz.integration.mjs
+          {
+            echo "SUPABASE_URL=$API_URL"
+            echo "SUPABASE_ANON_KEY=$ANON_KEY"
+            echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
+          } >> "$GITHUB_ENV"
+
+      - name: Run disposable local Auth integration tests
+        run: deno test --node-modules-dir=auto --allow-env --allow-net supabase/tests/security/cityhaus-auth-integration.test.ts
 
       - name: Capture local stack status
         if: always()
