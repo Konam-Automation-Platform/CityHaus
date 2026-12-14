@@ -26,14 +26,14 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 
 | Operation ID | Purpose and target | Moderator | Administrator | Required scope / fields |
 |---|---|---:|---:|---|
-| ST-VER-01 | Read a verification submission for review | Allow | Allow only when explicitly assigned to that review work | One authorized case; submission status, submitted time, provider type and minimum provider identity needed to assess it. No unrestricted provider profile. |
-| ST-VER-02 | Decide verification: verify, reject or request correction (`action_required`) | Allow | Allow only if explicitly assigned to review work | One authorized case; status, provider-facing feedback, reviewer actor and review time. Internal notes are separate and not provider-visible. |
+| ST-QUEUE-01 | View shared review queues | Allow | Deny unless a separate review capability is approved | Eligible case summary, status, submission/creation time and claimed/unclaimed indicator only; no guest contact or verification evidence. Claimed cases remain visible as claimed but are not claimable by another moderator. |\n| ST-QUEUE-02 | Claim or release a review case | Allow | Deny unless a separate review capability is approved | Atomic first-claim-wins update on an eligible unclaimed case; actor derived from fresh Auth identity; persist `assigned_to_profile_id` and `assigned_at`; only current claimant may release. Claim/release events must be audited. |\n| ST-VER-01 | Read a verification submission for review | Allow only for the current claimant | Deny unless a separate review capability is approved | One authorized case; submission status, submitted time, provider type and minimum provider identity needed to assess it. No unrestricted provider profile. |
+| ST-VER-02 | Decide verification: verify, reject or request correction (`action_required`) | Allow only for the current claimant | Deny unless a separate review capability is approved | One authorized case; status, provider-facing feedback, reviewer actor and review time. Internal notes are separate and not provider-visible. |
 | ST-VER-03 | Read/download verification evidence objects | **Deny pending policy** | **Deny pending policy** | No evidence bytes, object paths or signed URLs until reviewer access, download/preview, redaction and access logging are explicitly approved. |
-| ST-PROP-01 | Read a submitted property moderation case | Allow | Allow only when explicitly assigned | One submitted case; listing content and fields needed for moderation. Do not expose guest enquiries, unrelated provider records or private account data. |
-| ST-PROP-02 | Approve or reject a submitted property | Allow | Allow | Only valid submitted-state transitions; set reviewer identity/time from trusted actor. Rejection reason must use the approved provider-visible field, `provider_visible_review_reason`. The current properties schema has no internal moderation-notes column; do not invent one in this operation. |
+| ST-PROP-01 | Read a submitted property moderation case | Allow only for the current claimant | Deny unless a separate review capability is approved | One submitted case; listing content and fields needed for moderation. Do not expose guest enquiries, unrelated provider records or private account data. |
+| ST-PROP-02 | Approve or reject a submitted property | Allow only for the current claimant | Deny unless a separate review capability is approved | Only valid submitted-state transitions; set reviewer identity/time from trusted actor. Rejection reason must use the approved provider-visible field, `provider_visible_review_reason`. The current properties schema has no internal moderation-notes column; do not invent one in this operation. |
 | ST-PROP-03 | Suspend/reactivate a property or provider | **Deny** | **Deny pending explicit policy** | No staff suspension or reactivation capability is granted by this matrix. Existing approved states do not by themselves authorize who may change them. |
-| ST-REP-01 | Read and triage a report | Allow only through an authorized case queue | Allow only when explicitly assigned | One report case; reason, explanation, target and status. Reporter identity/contact is excluded by default. |
-| ST-REP-02 | Set report status: under review, action required, resolved or dismissed | Allow only through an authorized case queue | Allow only when explicitly assigned | Valid report-state transitions only; reviewer identity/time and internal reviewer note. Report resolution does not itself suspend a property/provider. |
+| ST-REP-01 | Read and triage a report | Allow only for the current claimant | Deny unless a separate review capability is approved | One report case; reason, explanation, target and status. Reporter identity/contact is excluded by default. |
+| ST-REP-02 | Set report status: under review, action required, resolved or dismissed | Allow only for the current claimant | Deny unless a separate review capability is approved | Valid report-state transitions only; reviewer identity/time and internal reviewer note. Report resolution does not itself suspend a property/provider. |
 | ST-ENQ-01 | Read guest enquiry contact details or message | **Deny** | **Deny** | Staff roles receive no general reservation-request access. No guest name, email, phone, message or token data. |
 | ST-AUD-01 | Read audit history for a specific staff decision/case | **Deny** | **Deny pending audit-access policy** | No audit read endpoint until scope, purpose, retention and export restrictions are approved. |
 | ST-ROLE-01 | Grant/revoke moderator role | Deny | Allow | Active administrator only; target identity resolved server-side; preserve unrelated app_metadata; audit before/after role membership without secrets. |
@@ -47,7 +47,7 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 
 ### 3.1 Verification
 
-- A reviewer may see only the submission assigned/available for review and the minimum provider information necessary to assess it.
+- A moderator sees eligible cases in a shared queue. Claiming is required before opening the full case or taking a decision. A reviewer may see only the claimed submission and minimum provider information necessary to assess it.
 - `verification_records.status`, `provider_feedback`, `reviewed_at` and `reviewed_by` are controlled by the trusted decision operation.
 - `internal_reviewer_notes` are staff-only and must never appear in provider responses.
 - `evidence_objects` contains private object metadata; it is not permission to retrieve object bytes or paths.
@@ -56,7 +56,7 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 
 ### 3.2 Property moderation
 
-- Reviewers receive one submitted property case, not unrestricted access to the provider's account.
+- Reviewers receive one submitted property case only after claiming it, not unrestricted access to the provider's account.
 - A decision updates only the allowed moderation fields and reviewer metadata.
 - Approval alone does not bypass the public eligibility predicate: provider account status and latest authoritative verification outcome must also qualify.
 - A report is not an automatic moderation decision.
@@ -64,7 +64,7 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 
 ### 3.3 Reports
 
-- A report reviewer may see the report reason, explanation and target needed to assess the case.
+- A report reviewer may see the report reason, explanation and target needed to assess the case only after claiming it.
 - `reporter_profile_id` and any reporter contact information are not returned by default.
 - The target may be a property or provider, but the existing exactly-one-target invariant must remain enforced.
 - Closing or dismissing a report does not itself change the target property's moderation/publication state or provider account status.
@@ -101,7 +101,7 @@ These are proposed endpoint transition allowlists, not permission to alter the d
 - Administrator role does not automatically include guest-contact disclosure, evidence download, arbitrary account suspension or unrestricted personal-data access.
 - A staff member must not review their own provider, property, verification submission or report where they are the reporter/subject.
 - The first administrator is provisioned out-of-band by the verified project owner. Application code must never create or promote the first administrator.
-- Moderator grants/revocations are performed only by an active administrator through a narrow operation and audited. Staff review work is limited to explicitly assigned cases or an approved queue; the queue/assignment model must be decided before review endpoints are enabled.
+- Moderator grants/revocations are performed only by an active administrator through a narrow operation and audited. Moderators use a shared queue per review family. A case is claimable only while eligible and unclaimed; the database performs a conditional update so the first successful claim wins. The current claimant may release a claim; another moderator may then claim it. No automatic lease expiry or silent reassignment is permitted. A claim remains attached to the case through the decision for accountability; terminal cases leave the eligible queue. An administrator cannot claim or reassign review work merely by holding the administrator role.
 - Administrator role revocation and recovery remain owner-controlled; an in-app administrator must not be able to promote another administrator.
 
 ## 6. Minimum endpoint acceptance tests
@@ -137,7 +137,7 @@ The following remain closed by default and block the corresponding capability:
 5. **Report handling:** Confirm moderator authority to resolve/dismiss reports and whether any report category must be escalated to an administrator.
 6. **Audit visibility:** Confirm whether administrators may inspect all metadata-only audit events or only scoped events; define retention and export restrictions.
 7. **Catalogue governance:** Identify authoritative location data sources, who approves updates, and whether administrators may maintain amenities/locations.
-8. **Review assignment:** Confirm whether cases are shared in a common queue or assigned to named moderators, and how assignment/reassignment is audited.
+8. **Review assignment:** Adopt the shared-queue model: moderators see eligible cases, claim one atomically, and release only their own claim. No automatic expiry or administrator override is enabled. Claim/release events must be audited.
 
 Until each decision is recorded, the related operation remains denied. This document deliberately does not invent policy on the owner's behalf.
 
@@ -151,4 +151,4 @@ Until each decision is recorded, the related operation remains denied. This docu
 6. Independently review SQL privileges, RLS behavior, service-role query scope, audit atomicity and failure handling.
 7. Keep hosted configuration, hosted migrations, role assignment, deployment and merge behind their separate approval gates.
 
-**Current implementation status:** Design only. The core schema remains closed by default. No staff business endpoint, RLS policy, API grant, evidence access or hosted change is authorized by this matrix.
+**Current implementation status:** Shared-queue claim metadata has been added to the existing properties, verification_records and reports tables in the local implementation branch. Claim/release endpoints and authorization policies remain design-only. The core schema remains closed by default. No staff business endpoint, RLS policy, API grant, evidence access or hosted change is authorized by this matrix.
