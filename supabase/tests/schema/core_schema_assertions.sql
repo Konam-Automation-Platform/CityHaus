@@ -1,5 +1,5 @@
 -- CityHaus core-schema assertions against the disposable local Supabase database.
--- This file is run only by the PR CI workflow; never run against hosted projects.
+-- This file is run only against the disposable local CI database; never run against hosted projects.
 \set ON_ERROR_STOP on
 
 DO $$
