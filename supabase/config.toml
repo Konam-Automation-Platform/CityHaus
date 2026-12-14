@@ -45,3 +45,6 @@ enable_confirmations = false
 
 # These are local development defaults, not approved production authentication settings.
 # Review sign-up, email confirmation, password and redirect settings before any hosted use.
+
+[functions.cityhaus-review-queue]
+verify_jwt = true
