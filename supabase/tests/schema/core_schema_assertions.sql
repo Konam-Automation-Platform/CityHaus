@@ -15,6 +15,7 @@ DECLARE
   p text;
   v_user uuid := gen_random_uuid();
   v_staff2 uuid := gen_random_uuid();
+  v_staff3 uuid := gen_random_uuid();
   v_provider uuid := gen_random_uuid();
   v_property uuid := gen_random_uuid();
   v_location uuid := gen_random_uuid();
@@ -28,6 +29,8 @@ DECLARE
   v_report uuid;
   v_claimed_rows integer;
   v_blocked boolean;
+  v_rpc_result boolean;
+  v_audit_reason text;
 BEGIN
   SELECT array_agg(tablename::text ORDER BY tablename::text)
     INTO actual_tables
@@ -106,6 +109,10 @@ BEGIN
   VALUES (v_staff2, 'authenticated', 'authenticated',
           'schema-test-staff2-' || v_staff2 || '@example.invalid', '{}'::jsonb, '{}'::jsonb);
   INSERT INTO public.profiles (id, display_name) VALUES (v_staff2, 'Schema Test Second Moderator');
+  INSERT INTO auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
+  VALUES (v_staff3, 'authenticated', 'authenticated',
+          'schema-test-staff3-' || v_staff3 || '@example.invalid', '{}'::jsonb, '{}'::jsonb);
+  INSERT INTO public.profiles (id, display_name) VALUES (v_staff3, 'Schema Test Third Moderator');
   INSERT INTO public.provider_profiles (id, profile_id, provider_type, public_display_name)
   VALUES (v_provider, v_user, 'individual', 'Schema Test Provider');
   INSERT INTO public.locations (id, name, location_type, parent_location_id)
@@ -402,6 +409,69 @@ BEGIN
   EXCEPTION WHEN unique_violation THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'Second active verification submission was accepted'; END IF;
+
+  -- Trusted queue RPCs are service-role-only; client roles cannot invoke them.
+  IF has_function_privilege('anon', 'public.cityhaus_claim_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.cityhaus_claim_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cityhaus_claim_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.cityhaus_release_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.cityhaus_release_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cityhaus_release_review_case(text,uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.cityhaus_admin_force_release_review_case(text,uuid,uuid,text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.cityhaus_admin_force_release_review_case(text,uuid,uuid,text)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.cityhaus_admin_force_release_review_case(text,uuid,uuid,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Review queue RPC execute grants are not service-role-only';
+  END IF;
+
+  -- A provider cannot claim their own property case.
+  v_rpc_result := public.cityhaus_claim_review_case('property', v_property, v_user);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Property owner was allowed to claim their own review case'; END IF;
+
+  -- First moderator claim wins; a competing moderator and non-claimant cannot release it.
+  v_rpc_result := public.cityhaus_claim_review_case('property', v_property, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Eligible property claim failed'; END IF;
+  v_rpc_result := public.cityhaus_claim_review_case('property', v_property, v_staff3);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Second moderator claimed an already claimed property'; END IF;
+  v_rpc_result := public.cityhaus_release_review_case('property', v_property, v_staff3);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Non-claimant released another moderator property claim'; END IF;
+  v_rpc_result := public.cityhaus_release_review_case('property', v_property, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Current claimant could not release property claim'; END IF;
+
+  -- Administrator recovery returns a stalled eligible claim to the shared queue and audits the reason.
+  v_rpc_result := public.cityhaus_claim_review_case('property', v_property, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Property could not be reclaimed for recovery test'; END IF;
+  v_rpc_result := public.cityhaus_admin_force_release_review_case(
+    'property', v_property, v_user, 'CI recovery test: stalled claim'
+  );
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Administrator could not force-release stalled property claim'; END IF;
+  SELECT context ->> 'reason' INTO v_audit_reason
+    FROM public.admin_audit_logs
+   WHERE action='review_case_force_released'
+     AND target_type='property'
+     AND target_id=v_property
+   ORDER BY occurred_at DESC
+   LIMIT 1;
+  IF v_audit_reason IS DISTINCT FROM 'CI recovery test: stalled claim' THEN
+    RAISE EXCEPTION 'Administrator force-release reason was not recorded in audit log';
+  END IF;
+
+  -- Verification and report queues use the same atomic claim/release protections.
+  v_rpc_result := public.cityhaus_claim_review_case('verification', v_verification, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Eligible verification claim failed'; END IF;
+  v_rpc_result := public.cityhaus_claim_review_case('verification', v_verification, v_staff3);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Second moderator claimed an already claimed verification'; END IF;
+  v_rpc_result := public.cityhaus_release_review_case('verification', v_verification, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Verification claimant could not release own claim'; END IF;
+
+  v_rpc_result := public.cityhaus_claim_review_case('report', v_report, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Eligible report claim failed'; END IF;
+  v_rpc_result := public.cityhaus_claim_review_case('report', v_report, v_staff3);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Second moderator claimed an already claimed report'; END IF;
+  v_rpc_result := public.cityhaus_release_review_case('report', v_report, v_staff2);
+  IF NOT v_rpc_result THEN RAISE EXCEPTION 'Report claimant could not release own claim'; END IF;
+
+  v_rpc_result := public.cityhaus_claim_review_case('property', v_report, v_staff2);
+  IF v_rpc_result THEN RAISE EXCEPTION 'Cross-type case identifier was accepted'; END IF;
 
   -- Audit records reject both UPDATE and DELETE.
   INSERT INTO public.admin_audit_logs (id, actor_profile_id, action, target_type, target_id)
