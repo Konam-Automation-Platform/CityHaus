@@ -14,6 +14,7 @@ DECLARE
   t text;
   p text;
   v_user uuid := gen_random_uuid();
+  v_staff2 uuid := gen_random_uuid();
   v_provider uuid := gen_random_uuid();
   v_property uuid := gen_random_uuid();
   v_location uuid := gen_random_uuid();
@@ -23,6 +24,9 @@ DECLARE
   v_image uuid := gen_random_uuid();
   v_amenity uuid := gen_random_uuid();
   v_audit uuid := gen_random_uuid();
+  v_verification uuid;
+  v_report uuid;
+  v_claimed_rows integer;
   v_blocked boolean;
 BEGIN
   SELECT array_agg(tablename::text ORDER BY tablename::text)
@@ -82,6 +86,12 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='verification_records_review_actor_consistency_check')
      OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='reports_review_actor_consistency_check')
      OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='reports_exactly_one_target_check')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='properties_review_assignment_pair_check')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='verification_records_review_assignment_pair_check')
+     OR NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='reports_review_assignment_pair_check')
+     OR NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='properties_review_queue_idx')
+     OR NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='verification_records_review_queue_idx')
+     OR NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='reports_review_queue_idx')
      OR NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='property_images_one_primary_per_property_uidx')
      OR NOT EXISTS (SELECT 1 FROM pg_class WHERE relname='verification_records_one_active_submission_uidx') THEN
     RAISE EXCEPTION 'One or more expected integrity constraints/indexes are missing';
@@ -92,6 +102,10 @@ BEGIN
   VALUES (v_user, 'authenticated', 'authenticated',
           'schema-test-' || v_user || '@example.invalid', '{}'::jsonb, '{}'::jsonb);
   INSERT INTO public.profiles (id, display_name) VALUES (v_user, 'Schema Test');
+  INSERT INTO auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data)
+  VALUES (v_staff2, 'authenticated', 'authenticated',
+          'schema-test-staff2-' || v_staff2 || '@example.invalid', '{}'::jsonb, '{}'::jsonb);
+  INSERT INTO public.profiles (id, display_name) VALUES (v_staff2, 'Schema Test Second Moderator');
   INSERT INTO public.provider_profiles (id, profile_id, provider_type, public_display_name)
   VALUES (v_provider, v_user, 'individual', 'Schema Test Provider');
   INSERT INTO public.locations (id, name, location_type, parent_location_id)
@@ -135,11 +149,34 @@ BEGIN
 
   INSERT INTO public.properties (
     id, provider_profile_id, location_id, title, description, property_type,
-    price_amount, pricing_basis, capacity
+    price_amount, pricing_basis, capacity, moderation_status, submitted_at
   ) VALUES (
     v_property, v_provider, v_location, 'Schema Test Property',
-    'Temporary test fixture', 'guesthouse', 100, 'per_night', 2
+    'Temporary test fixture', 'guesthouse', 100, 'per_night', 2, 'submitted', now()
   );
+
+  -- A case claim is a paired profile/timestamp and the queue claim is first-writer-wins.
+  v_blocked := false;
+  BEGIN
+    UPDATE public.properties SET assigned_at=now() WHERE id=v_property;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Property assignment timestamp without assignee was accepted'; END IF;
+
+  UPDATE public.properties
+     SET assigned_to_profile_id=v_user, assigned_at=now()
+   WHERE id=v_property AND moderation_status='submitted' AND assigned_to_profile_id IS NULL;
+  UPDATE public.properties
+     SET assigned_to_profile_id=v_staff2, assigned_at=now()
+   WHERE id=v_property AND moderation_status='submitted' AND assigned_to_profile_id IS NULL;
+  GET DIAGNOSTICS v_claimed_rows = ROW_COUNT;
+  IF v_claimed_rows <> 0 THEN RAISE EXCEPTION 'A second moderator claimed an already claimed property'; END IF;
+
+  UPDATE public.properties
+     SET assigned_to_profile_id=NULL, assigned_at=NULL
+   WHERE id=v_property AND assigned_to_profile_id=v_user;
+  GET DIAGNOSTICS v_claimed_rows = ROW_COUNT;
+  IF v_claimed_rows <> 1 THEN RAISE EXCEPTION 'Current assignee could not release property claim'; END IF;
 
   -- updated_at must be maintained by the trigger, not caller-supplied values.
   UPDATE public.profiles SET display_name='Schema Test Updated',
@@ -266,6 +303,21 @@ BEGIN
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'Report with two targets was accepted'; END IF;
 
+  INSERT INTO public.reports (property_id, reason_code, status)
+  VALUES (v_property, 'other', 'new') RETURNING id INTO v_report;
+  v_blocked := false;
+  BEGIN
+    UPDATE public.reports SET assigned_at=now() WHERE id=v_report;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Report assignment timestamp without assignee was accepted'; END IF;
+  UPDATE public.reports
+     SET assigned_to_profile_id=v_user, assigned_at=now()
+   WHERE id=v_report AND status='new' AND assigned_to_profile_id IS NULL;
+  UPDATE public.reports
+     SET assigned_to_profile_id=NULL, assigned_at=NULL
+   WHERE id=v_report AND assigned_to_profile_id=v_user;
+
   -- At most one primary image per property.
   INSERT INTO public.property_images (id, property_id, storage_path, alt_text, is_primary)
   VALUES (v_image, v_property, 'schema-test/one.jpg', 'test image', true);
@@ -302,7 +354,20 @@ BEGIN
 
   -- Only one pending/action_required verification submission per provider.
   INSERT INTO public.verification_records (provider_profile_id, verification_type, status)
-  VALUES (v_provider, 'individual', 'pending');
+  VALUES (v_provider, 'individual', 'pending') RETURNING id INTO v_verification;
+
+  v_blocked := false;
+  BEGIN
+    UPDATE public.verification_records SET assigned_at=now() WHERE id=v_verification;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Verification assignment timestamp without assignee was accepted'; END IF;
+  UPDATE public.verification_records
+     SET assigned_to_profile_id=v_user, assigned_at=now()
+   WHERE id=v_verification AND status='pending' AND assigned_to_profile_id IS NULL;
+  UPDATE public.verification_records
+     SET assigned_to_profile_id=NULL, assigned_at=NULL
+   WHERE id=v_verification AND assigned_to_profile_id=v_user;
   v_blocked := false;
   BEGIN
     INSERT INTO public.verification_records (provider_profile_id, verification_type, status)
