@@ -220,6 +220,9 @@ create table public.properties (
   reviewed_at timestamptz,
   reviewed_by uuid
     references public.profiles(id) on delete restrict on update restrict,
+  assigned_to_profile_id uuid
+    references public.profiles(id) on delete restrict on update restrict,
+  assigned_at timestamptz,
   provider_visible_review_reason text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -237,12 +240,17 @@ create table public.properties (
     ),
   constraint properties_review_actor_consistency_check
     check ((reviewed_at is null) = (reviewed_by is null)),
+  constraint properties_review_assignment_pair_check
+    check ((assigned_to_profile_id is null) = (assigned_at is null)),
   constraint properties_id_provider_profile_id_unique
     unique (id, provider_profile_id)
 );
 
 create index properties_provider_moderation_publication_idx
   on public.properties (provider_profile_id, moderation_status, publication_status);
+create index properties_review_queue_idx
+  on public.properties (moderation_status, assigned_to_profile_id, submitted_at desc)
+  where moderation_status = 'submitted';
 create index properties_location_moderation_publication_idx
   on public.properties (location_id, moderation_status, publication_status);
 create index properties_type_moderation_publication_idx
@@ -357,6 +365,9 @@ create table public.verification_records (
   reviewed_at timestamptz,
   reviewed_by uuid
     references public.profiles(id) on delete restrict on update restrict,
+  assigned_to_profile_id uuid
+    references public.profiles(id) on delete restrict on update restrict,
+  assigned_at timestamptz,
   provider_feedback text,
   internal_reviewer_notes text,
   evidence_objects jsonb not null default '[]'::jsonb
@@ -369,11 +380,16 @@ create table public.verification_records (
     references public.provider_profiles(id, provider_type)
     on delete restrict on update restrict,
   constraint verification_records_review_actor_consistency_check
-    check ((reviewed_at is null) = (reviewed_by is null))
+    check ((reviewed_at is null) = (reviewed_by is null)),
+  constraint verification_records_review_assignment_pair_check
+    check ((assigned_to_profile_id is null) = (assigned_at is null))
 );
 
 create index verification_records_provider_submitted_idx
   on public.verification_records (provider_profile_id, submitted_at desc);
+create index verification_records_review_queue_idx
+  on public.verification_records (status, assigned_to_profile_id, submitted_at desc)
+  where status in ('pending','action_required');
 create unique index verification_records_one_active_submission_uidx
   on public.verification_records (provider_profile_id)
   where status in ('pending','action_required');
@@ -401,16 +417,24 @@ create table public.reports (
   reviewed_by uuid
     references public.profiles(id) on delete restrict on update restrict,
   reviewed_at timestamptz,
+  assigned_to_profile_id uuid
+    references public.profiles(id) on delete restrict on update restrict,
+  assigned_at timestamptz,
   internal_reviewer_notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint reports_exactly_one_target_check
     check ((property_id is not null) <> (provider_profile_id is not null)),
   constraint reports_review_actor_consistency_check
-    check ((reviewed_at is null) = (reviewed_by is null))
+    check ((reviewed_at is null) = (reviewed_by is null)),
+  constraint reports_review_assignment_pair_check
+    check ((assigned_to_profile_id is null) = (assigned_at is null))
 );
 
 create index reports_status_created_idx on public.reports (status, created_at desc);
+create index reports_review_queue_idx
+  on public.reports (status, assigned_to_profile_id, created_at desc)
+  where status in ('new','under_review','action_required');
 create index reports_property_status_idx on public.reports (property_id, status) where property_id is not null;
 create index reports_provider_status_idx on public.reports (provider_profile_id, status) where provider_profile_id is not null;
 
