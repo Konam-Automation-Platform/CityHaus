@@ -17,7 +17,7 @@ declare
   v_changed_id uuid;
   v_now timestamptz := clock_timestamp();
 begin
-  if p_case_type not in ('property', 'verification', 'report')
+  if p_case_type is null or p_case_type not in ('property', 'verification', 'report')
      or p_case_id is null or p_actor_profile_id is null then
     raise exception 'Invalid review claim request' using errcode = '22023';
   end if;
@@ -80,7 +80,7 @@ as $$
 declare
   v_changed_id uuid;
 begin
-  if p_case_type not in ('property', 'verification', 'report')
+  if p_case_type is null or p_case_type not in ('property', 'verification', 'report')
      or p_case_id is null or p_actor_profile_id is null then
     raise exception 'Invalid review release request' using errcode = '22023';
   end if;
@@ -145,7 +145,7 @@ declare
   v_changed_id uuid;
   v_clean_reason text := btrim(coalesce(p_reason, ''));
 begin
-  if p_case_type not in ('property', 'verification', 'report')
+  if p_case_type is null or p_case_type not in ('property', 'verification', 'report')
      or p_case_id is null or p_actor_profile_id is null
      or length(v_clean_reason) = 0 or length(v_clean_reason) > 1000 then
     raise exception 'Invalid administrator recovery request' using errcode = '22023';
