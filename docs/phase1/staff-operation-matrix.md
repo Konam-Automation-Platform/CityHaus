@@ -26,16 +26,16 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 
 | Operation ID | Purpose and target | Moderator | Administrator | Required scope / fields |
 |---|---|---:|---:|---|
-| ST-VER-01 | Read a verification submission for review | Allow | Allow only if separately assigned to verification oversight | One authorized case; submission status, submitted time, provider type and minimum provider identity needed to assess it. No unrestricted provider profile. |
+| ST-VER-01 | Read a verification submission for review | Allow | Allow only when explicitly assigned to that review work | One authorized case; submission status, submitted time, provider type and minimum provider identity needed to assess it. No unrestricted provider profile. |
 | ST-VER-02 | Decide verification: verify, reject or request correction (`action_required`) | Allow | Allow only if explicitly assigned to review work | One authorized case; status, provider-facing feedback, reviewer actor and review time. Internal notes are separate and not provider-visible. |
 | ST-VER-03 | Read/download verification evidence objects | **Deny pending policy** | **Deny pending policy** | No evidence bytes, object paths or signed URLs until reviewer access, download/preview, redaction and access logging are explicitly approved. |
-| ST-PROP-01 | Read a submitted property moderation case | Allow | Allow | One submitted case; listing content and fields needed for moderation. Do not expose guest enquiries, unrelated provider records or private account data. |
+| ST-PROP-01 | Read a submitted property moderation case | Allow | Allow only when explicitly assigned | One submitted case; listing content and fields needed for moderation. Do not expose guest enquiries, unrelated provider records or private account data. |
 | ST-PROP-02 | Approve or reject a submitted property | Allow | Allow | Only valid submitted-state transitions; set reviewer identity/time from trusted actor. Rejection reason must use the approved provider-visible field; internal notes remain separate. |
 | ST-PROP-03 | Suspend/reactivate a property or provider | **Deny** | **Deny pending explicit policy** | No staff suspension or reactivation capability is granted by this matrix. Existing approved states do not by themselves authorize who may change them. |
-| ST-REP-01 | Read and triage a report | Allow | Allow | One report case; reason, explanation, target and status. Reporter identity/contact is excluded by default. |
-| ST-REP-02 | Set report status: under review, action required, resolved or dismissed | Allow | Allow | Valid report-state transitions only; reviewer identity/time and internal reviewer note. Report resolution does not itself suspend a property/provider. |
+| ST-REP-01 | Read and triage a report | Allow only through an authorized case queue | Allow only when explicitly assigned | One report case; reason, explanation, target and status. Reporter identity/contact is excluded by default. |
+| ST-REP-02 | Set report status: under review, action required, resolved or dismissed | Allow only through an authorized case queue | Allow only when explicitly assigned | Valid report-state transitions only; reviewer identity/time and internal reviewer note. Report resolution does not itself suspend a property/provider. |
 | ST-ENQ-01 | Read guest enquiry contact details or message | **Deny** | **Deny** | Staff roles receive no general reservation-request access. No guest name, email, phone, message or token data. |
-| ST-AUD-01 | Read audit history for a specific staff decision/case | **Deny by default** | Allow, metadata-only and purpose-limited | No unrestricted audit export. Context keys must be allowlisted and sensitive values excluded. |
+| ST-AUD-01 | Read audit history for a specific staff decision/case | **Deny** | **Deny pending audit-access policy** | No audit read endpoint until scope, purpose, retention and export restrictions are approved. |
 | ST-ROLE-01 | Grant/revoke moderator role | Deny | Allow | Active administrator only; target identity resolved server-side; preserve unrelated app_metadata; audit before/after role membership without secrets. |
 | ST-ROLE-02 | Grant/revoke administrator role or bootstrap/recover first administrator | Deny | Deny in-app | First administrator bootstrap and administrator recovery remain owner-controlled out-of-band. No application endpoint may promote an administrator. |
 | ST-CAT-01 | Maintain approved catalogue data (amenities and locations) | Deny | **Not yet granted** | Requires separate data-governance approval, validation/source rules and audit design. Do not assume administrator role alone grants catalogue mutation. |
@@ -83,7 +83,7 @@ The role model remains the one approved in [Authorization Contract ADR-001](auth
 - The initial event envelope should contain only: stable action code, target type, target ID, actor profile ID, occurrence time, and a small allowlisted context object.
 - Context must not contain passwords, access/refresh tokens, raw guest tokens, guest contact details, report reporter identity, evidence bytes, private storage paths or unrestricted request bodies.
 - The exact action, target-type and context-key allowlists must be frozen before audit-writing endpoints are implemented.
-- Administrator audit reads must be purpose-limited and metadata-only until a separate audit-access policy is approved.
+- No administrator audit-read endpoint is authorized until a separate audit-access policy defines scope, purpose, retention and export restrictions.
 
 ## 4. Required state-transition controls
 
@@ -101,7 +101,7 @@ These are proposed endpoint transition allowlists, not permission to alter the d
 - Administrator role does not automatically include guest-contact disclosure, evidence download, arbitrary account suspension or unrestricted personal-data access.
 - A staff member must not review their own provider, property, verification submission or report where they are the reporter/subject.
 - The first administrator is provisioned out-of-band by the verified project owner. Application code must never create or promote the first administrator.
-- Moderator grants/revocations are performed only by an active administrator through a narrow operation and audited.
+- Moderator grants/revocations are performed only by an active administrator through a narrow operation and audited. Staff review work is limited to explicitly assigned cases or an approved queue; the queue/assignment model must be decided before review endpoints are enabled.
 - Administrator role revocation and recovery remain owner-controlled; an in-app administrator must not be able to promote another administrator.
 
 ## 6. Minimum endpoint acceptance tests
