@@ -100,6 +100,23 @@ jobs:
             echo "SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
           } >> "$GITHUB_ENV"
 
+      - name: Start disposable local CityHaus review queue function
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase functions serve cityhaus-review-queue --no-verify-jwt > /tmp/cityhaus-functions.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            status="$(curl -sS -o /dev/null -w '%{http_code}' "$SUPABASE_URL/functions/v1/cityhaus-review-queue" || true)"
+            if [[ "$status" == "401" ]]; then
+              echo "Local review queue function is responding and enforcing its own Auth check."
+              exit 0
+            fi
+            sleep 2
+          done
+          cat /tmp/cityhaus-functions.log
+          echo "::error::Local review queue function did not become ready"
+          exit 1
+
       - name: Run disposable local Auth integration tests
         run: deno test --node-modules-dir=auto --allow-env --allow-net supabase/tests/security/cityhaus-auth-integration.test.ts
 
