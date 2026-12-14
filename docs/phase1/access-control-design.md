@@ -26,8 +26,8 @@
 | Guest-token holder | Possesses the raw high-entropy token for one enquiry | Read back only that enquiry through a trusted token-verification operation while token is valid and unrevoked | No account, no access to other enquiries, no general guest role |
 | Authenticated account holder | Valid Auth identity mapped to profiles.id | Own account/profile operations that are separately approved | No provider/moderator/admin powers merely from login |
 | Provider | Authenticated account linked to one provider_profiles row | Own provider profile, properties, property images, own verification submissions and own provider-facing enquiries, subject to field-level restrictions and workflow | No other provider's rows; no approval, suspension override, role assignment, audit mutation or private reviewer notes |
-| Moderator | Authenticated account with a separately provisioned moderator capability | Review authorized properties, verification submissions and reports; make allowed decisions through trusted audited operations | No automatic administrator/security/bootstrap capability; no self-review; no unrestricted access to unrelated private data |
-| Administrator | Authenticated account with separately provisioned administrator capability | Manage privileged account/provider status, role provisioning and approved security/catalogue operations through audited trusted operations | No unlogged mutation, no bypass of immutable audit trail; no implied access beyond defined duties |
+| Moderator | Authenticated account with a separately provisioned moderator capability | View shared queues; atomically claim one eligible unclaimed case; review and decide only cases currently claimed by that moderator; release their own claim through trusted audited operations | No automatic administrator/security/bootstrap capability; no self-review; no guest contact/evidence access by default; no claim stealing or silent reassignment |
+| Administrator | Authenticated account with separately provisioned administrator capability | Grant/revoke moderator membership through a narrow audited operation; perform only other explicitly approved administrator operations | No automatic moderator queue/claim or case-review capability; no guest contact/evidence access, arbitrary suspension or broad audit access by default |
 
 **Role architecture decision:** Use server-controlled Supabase Auth `app_metadata.cityhaus_roles` with the exact values `moderator` and `administrator`; no roles table is added, preserving the approved 11-table core. Provider status remains relational through `profiles` and `provider_profiles`. Every staff-only Edge Function must fetch the fresh Auth user with `auth.getUser(accessToken)` and read roles only from that returned user's `app_metadata`. Never authorize staff actions from JWT role claims, cached sessions or `user_metadata`. Since already-issued access tokens are stateless and may contain stale claims, no moderator/admin RLS policies may depend on JWT `app_metadata`. Role provisioning, owner-only administrator bootstrap/recovery, revocation behavior and tests are specified in `docs/phase1/authorization-contract.md`.
 
@@ -71,17 +71,17 @@ Legend: **P** = public projection only; **O** = own rows/allowlisted fields; **T
 
 | Table | Anonymous | Guest token | Account holder | Provider | Moderator | Administrator |
 |---|---|---|---|---|---|---|
-| profiles | — | — | O (own safe fields only) | O (own safe fields only) | R only if required for an authorized case | A |
-| provider_profiles | P | — | — unless linked as own provider | O (own row; public fields separately allowlisted) | R limited to case need | A |
-| locations | P (active public hierarchy only) | P if needed for enquiry context | P | P | R/A for catalogue maintenance only if assigned | A |
-| properties | P | — | — | O (own rows; material edits follow re-review workflow) | R (authorized moderation cases) | A |
-| property_images | P (eligible property images only) | — | — | O (own property images) | R only when required for moderation | A |
-| amenities | P (active catalogue) | P if needed | P | P (active choices for own property) | R/A for catalogue decisions if assigned | A |
-| property_amenities | P (eligible properties only) | — | — | O (own property only; active amenities) | R with property case | A |
-| reservation_requests | T (submit only) | T (one enquiry read-back only) | — unless also provider | O (own recipient enquiries; approved response fields only) | Unresolved: no default access; approve exact case access and guest-field visibility | A only as explicitly necessary |
-| verification_records | — | — | — | O (own submissions; no internal reviewer notes or evidence content) | R (authorized review; evidence access separately gated) | A |
-| reports | T (submit only) | — | O only if an authenticated reporter view is later approved; default no read | — (no reporter identity/content access) | R (authorized case; reporter privacy protected) | A |
-| admin_audit_logs | — | — | — | — | — by default; only a separately approved audit capability | A read; T insert; no update/delete |
+| profiles | — | — | O (own safe fields only) | O (own safe fields only) | R minimum identity fields for a currently claimed case | R minimum target identity only for an explicitly approved administrator operation |
+| provider_profiles | P | — | — unless linked as own provider | O (own row; public fields separately allowlisted) | R minimum fields for a currently claimed case | R only when an explicitly approved operation requires it |
+| locations | P (active public hierarchy only) | P if needed for enquiry context | P | P | R only as needed for a claimed property case | — pending catalogue-governance approval |
+| properties | P | — | — | O (own rows; material edits follow re-review workflow) | R/W only for the moderator's currently claimed moderation case | R only for a separately approved, explicitly assigned case |
+| property_images | P (eligible property images only) | — | — | O (own property images) | R only for a currently claimed property case | — unless separately required by an approved case operation |
+| amenities | P (active catalogue) | P if needed | P | P (active choices for own property) | R for claimed property context | — pending catalogue-governance approval |
+| property_amenities | P (eligible properties only) | — | — | O (own property only; active amenities) | R with a currently claimed property case | — pending catalogue-governance approval |
+| reservation_requests | T (submit only) | T (one enquiry read-back only) | — unless also provider | O (own recipient enquiries; approved response fields only) | — no default access | — no default access |
+| verification_records | — | — | — | O (own submissions; no internal reviewer notes or evidence content) | R/W only for the moderator's currently claimed case; evidence bytes/paths remain denied | R only for a separately approved, explicitly assigned case; evidence remains separately gated |
+| reports | T (submit only) | — | O only if an authenticated reporter view is later approved; default no read | — (no reporter identity/content access) | R/W only for the moderator's currently claimed case; reporter identity excluded | R only for a separately approved, explicitly assigned case; reporter identity excluded |
+| admin_audit_logs | — | — | — | — | — | T insert only through trusted audited operations; read pending separate audit-access policy; no update/delete |
 
 This is a capability design matrix, not a promise that a given principal will receive direct SQL table privileges. Where a cell says T, access is through a narrowly scoped trusted operation and not a direct table grant.
 
@@ -121,7 +121,7 @@ Anonymous report submission is T only, with abuse controls and exactly one targe
 
 ## 7. Moderation, administration and audit
 
-- Moderation decisions execute through trusted operations with explicit capability checks, target-state validation, reviewer identity derived from the authenticated principal and an atomic audit insert.
+- Moderators work from shared queues for properties, verification submissions and reports. Eligible cases are visible with minimal queue metadata; a case must be claimed before full review or decision. Claim uses one conditional database update requiring an eligible state and `assigned_to_profile_id IS NULL`; the first successful claim wins. The case row records `assigned_to_profile_id` and `assigned_at`. Only the current claimant may release the claim. No lease expiry, claim stealing or administrator override is enabled. Claim/release and decisions are trusted operations with fresh Auth checks and audit events.
 - A moderator must not review their own provider/property/verification submission or a case where they are the subject; exact conflict-of-interest policy needs approval.
 - Moderator authority and administrator authority must be separate. Moderator status must not permit role provisioning, account bootstrap, security configuration or arbitrary account suspension unless expressly approved.
 - Administrator role provisioning, revocation and recovery require a documented bootstrap and break-glass process. Never use a hard-coded user ID or client-controlled metadata as the sole authorization mechanism.
@@ -165,7 +165,7 @@ Anonymous report submission is T only, with abuse controls and exactly one targe
 The following must be resolved explicitly or kept disabled:
 1. Role storage and lifecycle: role table/claims model, bootstrap, recovery, revocation, emergency access and separation of duties.
 2. Moderator scope: assigned-case model, whether moderators may see guest contact details, and conflict-of-interest rules.
-3. Administrator scope: exact operations and whether any administrator may read all guest/report/evidence data.
+3. Administrator scope: exact additional operations; administrator membership does not grant moderator queue access, guest/report/evidence access or broad audit access.
 4. Public projection: confirm whether address text, precise coordinates, image metadata and operational instructions may be public.
 5. Guest token lifecycle: expiry duration, revocation rules, response fields and rate-limit thresholds.
 6. Provider workflow: exact permitted submission/withdrawal transitions and atomic hide/re-review behavior.
@@ -176,7 +176,7 @@ The following must be resolved explicitly or kept disabled:
 
 ## 11. Implementation sequence after design approval
 
-1. Resolve the decisions above and freeze a versioned authorization contract.
+1. Preserve the accepted shared-queue and role-separation decisions; resolve the remaining privacy, conflict, administrator and audit decisions before implementing those capabilities.
 2. Build a local role/capability test harness and negative tests before granting access.
 3. Implement narrow trusted read/write operations and public projections with explicit field allowlists.
 4. Add RLS policies and grants only for the direct row access actually required; keep trusted-only tables closed.
@@ -185,7 +185,7 @@ The following must be resolved explicitly or kept disabled:
 7. Independently review the diff, tests, privilege inventory and failure behavior.
 8. Obtain explicit approval before any hosted migration, Auth/Storage configuration, secret changes, deployment or merge.
 
-**Current decision:** The staff-role architecture is resolved in `docs/phase1/authorization-contract.md`. A pure fail-closed role parser and Node denial tests are now prepared. Continue with local-only authorization test harness and policy design. Do not add role tables, RLS staff-role checks, RPCs, production Edge Functions, Storage buckets/policies or hosted changes under this document alone.
+**Current decision:** The staff-role architecture is resolved in `docs/phase1/authorization-contract.md`. The shared moderator queue and case-claim model are resolved in `docs/phase1/staff-operation-matrix.md`; the local schema now stores claim ownership/timestamp on the existing three case tables. A pure fail-closed role parser and Node denial tests are now prepared. Continue with local-only authorization test harness and policy design. Do not add role tables, RLS staff-role checks, RPCs, production Edge Functions, Storage buckets/policies or hosted changes under this document alone.
 
 
 ## 12. Accepted staff-role architecture
