@@ -106,7 +106,7 @@ jobs:
           set -euo pipefail
           supabase functions serve cityhaus-review-queue --no-verify-jwt > /tmp/cityhaus-functions.log 2>&1 &
           for attempt in $(seq 1 30); do
-            status="$(curl -sS -o /dev/null -w '%{http_code}' "$SUPABASE_URL/functions/v1/cityhaus-review-queue" || true)"
+            status="$(curl -sS -o /dev/null -w '%{http_code}' -H "apikey: $SUPABASE_ANON_KEY" "$SUPABASE_URL/functions/v1/cityhaus-review-queue" || true)"
             if [[ "$status" == "401" ]]; then
               echo "Local review queue function is responding and enforcing its own Auth check."
               exit 0
