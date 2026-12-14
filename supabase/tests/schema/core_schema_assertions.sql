@@ -162,6 +162,12 @@ BEGIN
   EXCEPTION WHEN check_violation THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'Property assignment timestamp without assignee was accepted'; END IF;
+  v_blocked := false;
+  BEGIN
+    UPDATE public.properties SET assigned_to_profile_id=v_user WHERE id=v_property;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Property assignee without assignment timestamp was accepted'; END IF;
 
   UPDATE public.properties
      SET assigned_to_profile_id=v_user, assigned_at=now()
@@ -171,6 +177,15 @@ BEGIN
    WHERE id=v_property AND moderation_status='submitted' AND assigned_to_profile_id IS NULL;
   GET DIAGNOSTICS v_claimed_rows = ROW_COUNT;
   IF v_claimed_rows <> 0 THEN RAISE EXCEPTION 'A second moderator claimed an already claimed property'; END IF;
+
+  UPDATE public.properties
+     SET assigned_to_profile_id=NULL, assigned_at=NULL
+   WHERE id=v_property AND assigned_to_profile_id=v_staff2;
+  GET DIAGNOSTICS v_claimed_rows = ROW_COUNT;
+  IF v_claimed_rows <> 0 THEN RAISE EXCEPTION 'A non-claimant released another moderator''s property claim'; END IF;
+  IF (SELECT assigned_to_profile_id FROM public.properties WHERE id=v_property) <> v_user THEN
+    RAISE EXCEPTION 'A non-claimant changed property claim ownership';
+  END IF;
 
   UPDATE public.properties
      SET assigned_to_profile_id=NULL, assigned_at=NULL
@@ -311,6 +326,12 @@ BEGIN
   EXCEPTION WHEN check_violation THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'Report assignment timestamp without assignee was accepted'; END IF;
+  v_blocked := false;
+  BEGIN
+    UPDATE public.reports SET assigned_to_profile_id=v_user WHERE id=v_report;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Report assignee without assignment timestamp was accepted'; END IF;
   UPDATE public.reports
      SET assigned_to_profile_id=v_user, assigned_at=now()
    WHERE id=v_report AND status='new' AND assigned_to_profile_id IS NULL;
@@ -362,6 +383,12 @@ BEGIN
   EXCEPTION WHEN check_violation THEN v_blocked := true;
   END;
   IF NOT v_blocked THEN RAISE EXCEPTION 'Verification assignment timestamp without assignee was accepted'; END IF;
+  v_blocked := false;
+  BEGIN
+    UPDATE public.verification_records SET assigned_to_profile_id=v_user WHERE id=v_verification;
+  EXCEPTION WHEN check_violation THEN v_blocked := true;
+  END;
+  IF NOT v_blocked THEN RAISE EXCEPTION 'Verification assignee without assignment timestamp was accepted'; END IF;
   UPDATE public.verification_records
      SET assigned_to_profile_id=v_user, assigned_at=now()
    WHERE id=v_verification AND status='pending' AND assigned_to_profile_id IS NULL;
