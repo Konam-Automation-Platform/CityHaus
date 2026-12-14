@@ -163,8 +163,8 @@ Anonymous report submission is T only, with abuse controls and exactly one targe
 ## 10. Decisions required before implementation
 
 The following must be resolved explicitly or kept disabled:
-1. Role storage and lifecycle: role table/claims model, bootstrap, recovery, revocation, emergency access and separation of duties.
-2. Moderator scope: assigned-case model, whether moderators may see guest contact details, and conflict-of-interest rules.
+1. Moderator privacy: guest contact details remain denied; decide whether any exceptional disclosure workflow is ever needed. Confirm the proposed conflict-of-interest exclusions.
+2. Shared queue operations: the queue/claim model is decided; implementation must prove atomic first-claim-wins, current-claimant-only release and cross-case isolation.
 3. Administrator scope: exact additional operations; administrator membership does not grant moderator queue access, guest/report/evidence access or broad audit access.
 4. Public projection: confirm whether address text, precise coordinates, image metadata and operational instructions may be public.
 5. Guest token lifecycle: expiry duration, revocation rules, response fields and rate-limit thresholds.
