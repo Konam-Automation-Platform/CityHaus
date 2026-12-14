@@ -193,3 +193,8 @@ The following must be resolved explicitly or kept disabled:
 The role-storage decision is no longer open: moderator and administrator membership uses server-controlled Supabase Auth `app_metadata.cityhaus_roles`; no additional core table is authorized. Staff-only operations must use a fresh Auth user lookup on every request. JWT claims and cached sessions are not a revocation-safe role source, so staff-role authorization must not be implemented in RLS policies that trust token metadata.
 
 See [Authorization Contract ADR-001](authorization-contract.md) for bootstrap, role lifecycle, service-role boundaries and required integration tests. The pure parser and denial tests are in `supabase/functions/_shared/cityhaus-roles.mjs` and `supabase/tests/security/cityhaus-roles.test.mjs`. These tests do not yet prove Edge Function request authentication, fresh-role lookup or service-role data scoping; those integration tests remain mandatory before staff endpoints are enabled.
+
+
+## 13. Staff operation inventory
+
+The concrete trusted-operation inventory, moderator/administrator separation, case and field boundaries, candidate state transitions, endpoint acceptance tests and owner-policy blockers are recorded in [Staff Operation Matrix](staff-operation-matrix.md). That matrix is design-only and grants no database, API, Storage or hosted permissions. Where it is more restrictive than this earlier capability sketch, apply the matrix's default-deny rule until the remaining policy decisions are approved.
