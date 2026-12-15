@@ -123,9 +123,68 @@ stable
 security definer
 set search_path = pg_catalog
 as $$
-  select listing
-  from public.cityhaus_public_listings(null, null, null, 50, 0) listing
-  where listing ->> 'id' = p_property_id::text
+  with eligible as (
+    select
+      p.id, p.title, p.description, p.property_type, p.locality_label,
+      p.capacity, p.price_amount, p.currency_code, p.pricing_basis,
+      p.availability_notes, p.created_at,
+      pp.public_display_name, pp.public_description,
+      pp.public_email, pp.public_phone, pp.public_whatsapp,
+      l.name as location_name
+    from public.properties p
+    join public.provider_profiles pp on pp.id = p.provider_profile_id
+    join public.profiles pr on pr.id = pp.profile_id
+    join public.locations l on l.id = p.location_id and l.is_active
+    left join lateral (
+      select vr.status
+      from public.verification_records vr
+      where vr.provider_profile_id = pp.id
+        and vr.status in ('verified', 'rejected', 'expired')
+        and vr.reviewed_at is not null
+      order by vr.reviewed_at desc, vr.id desc
+      limit 1
+    ) latest_verification on true
+    where p.id = p_property_id
+      and p.moderation_status = 'approved'
+      and p.publication_status = 'active'
+      and pr.account_status = 'active'
+      and latest_verification.status = 'verified'
+  )
+  select jsonb_build_object(
+    'id', e.id,
+    'title', e.title,
+    'description', e.description,
+    'property_type', e.property_type,
+    'locality', e.locality_label,
+    'location', e.location_name,
+    'capacity', e.capacity,
+    'price_amount', e.price_amount,
+    'currency_code', e.currency_code,
+    'pricing_basis', e.pricing_basis,
+    'availability_notes', e.availability_notes,
+    'provider', jsonb_strip_nulls(jsonb_build_object(
+      'display_name', e.public_display_name,
+      'description', e.public_description,
+      'email', e.public_email,
+      'phone', e.public_phone,
+      'whatsapp', e.public_whatsapp
+    )),
+    'images', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', pi.id, 'storage_path', pi.storage_path, 'alt_text', pi.alt_text,
+        'display_order', pi.display_order, 'is_primary', pi.is_primary
+      ) order by pi.is_primary desc, pi.display_order, pi.id)
+      from public.property_images pi where pi.property_id = e.id
+    ), '[]'::jsonb),
+    'amenities', coalesce((
+      select jsonb_agg(jsonb_build_object('id', a.id, 'name', a.name, 'slug', a.slug)
+                       order by a.display_order, a.name)
+      from public.property_amenities pa
+      join public.amenities a on a.id = pa.amenity_id and a.is_active
+      where pa.property_id = e.id
+    ), '[]'::jsonb)
+  )
+  from eligible e
   limit 1;
 $$;
 
