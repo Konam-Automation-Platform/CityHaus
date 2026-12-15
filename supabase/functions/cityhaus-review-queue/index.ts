@@ -63,6 +63,11 @@ async function listSharedQueue(): Promise<Response> {
   ]);
 
   if (properties.error || verifications.error || reports.error) {
+    console.error("CityHaus shared queue query failed", {
+      properties: properties.error?.message,
+      verifications: verifications.error?.message,
+      reports: reports.error?.message,
+    });
     return respond({ error: "queue_unavailable" }, 500);
   }
 
