@@ -494,3 +494,46 @@ BEGIN
   RAISE NOTICE 'PASS: 11 core tables, forced RLS, closed API grants, location hierarchy, lifecycle metadata consistency, core constraints, timestamp trigger and append-only audit behavior';
 END
 $$;
+
+
+-- Public discovery is granted through narrowly scoped RPCs, never base tables.
+DO $public_discovery_privileges$
+DECLARE
+  v_signature text;
+  v_function_oid oid;
+BEGIN
+  FOREACH v_signature IN ARRAY ARRAY[
+    'public.cityhaus_public_listings(uuid,text,uuid[],integer,integer)',
+    'public.cityhaus_public_listing_detail(uuid)',
+    'public.cityhaus_public_locations()',
+    'public.cityhaus_public_amenities()'
+  ] LOOP
+    v_function_oid := to_regprocedure(v_signature);
+    IF v_function_oid IS NULL THEN
+      RAISE EXCEPTION 'Missing public discovery RPC: %', v_signature;
+    END IF;
+    IF NOT has_function_privilege('anon', v_function_oid, 'EXECUTE')
+       OR NOT has_function_privilege('authenticated', v_function_oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Anonymous/authenticated execution missing for %', v_signature;
+    END IF;
+    IF EXISTS (
+      SELECT 1
+      FROM aclexplode(COALESCE(
+        (SELECT proacl FROM pg_proc WHERE oid = v_function_oid),
+        acldefault('f', (SELECT proowner FROM pg_proc WHERE oid = v_function_oid))
+      )) acl
+      WHERE acl.grantee = 0 AND acl.privilege_type = 'EXECUTE'
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC execute privilege must be revoked for %', v_signature;
+    END IF;
+  END LOOP;
+
+  IF has_table_privilege('anon', 'public.properties', 'SELECT')
+     OR has_table_privilege('anon', 'public.provider_profiles', 'SELECT')
+     OR has_table_privilege('anon', 'public.profiles', 'SELECT')
+     OR has_table_privilege('anon', 'public.verification_records', 'SELECT')
+     OR has_table_privilege('anon', 'public.reservation_requests', 'SELECT') THEN
+    RAISE EXCEPTION 'Anonymous base-table read privilege was granted';
+  END IF;
+END;
+$public_discovery_privileges$;
