@@ -356,7 +356,7 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
     }
 
     const queueResponse = await callQueue(queueModerator.accessToken, "GET");
-    if (!queueResponse.ok) throw new Error("Moderator could not read the shared queue.");
+    if (!queueResponse.ok) throw new Error("Moderator could not read the shared queue (HTTP " + queueResponse.status + "): " + await queueResponse.text());
     const queuePayload = await queueResponse.json() as { cases?: Array<Record<string, unknown>> };
     const queueJson = JSON.stringify(queuePayload);
     const propertyCase = queuePayload.cases?.find((item) => item.caseId === queueProperty.id);
