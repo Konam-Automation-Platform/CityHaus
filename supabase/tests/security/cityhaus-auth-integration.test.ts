@@ -150,6 +150,11 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
         profile_id: queueProvider.id,
         provider_type: "individual",
         public_display_name: "CI Queue Provider",
+        public_description: "Public provider description",
+        public_email: "public-contact@example.invalid",
+        public_phone: "+67570000001",
+        public_whatsapp: "+67570000002",
+        business_legal_name: "PRIVATE LEGAL ENTITY MARKER",
       })
       .select("id")
       .single();
@@ -172,6 +177,65 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
       .select("id")
       .single();
     if (propertyError || !queueProperty) throw new Error("Queue test property setup failed.");
+
+    await admin.from("profiles").update({
+      contact_email: "PRIVATE PROFILE EMAIL MARKER",
+      contact_phone: "PRIVATE PROFILE PHONE MARKER",
+    }).eq("id", queueProvider.id);
+
+    const { data: verifiedRecord, error: verifiedError } = await admin
+      .from("verification_records")
+      .insert({
+        provider_profile_id: queueProviderProfile.id,
+        verification_type: "individual",
+        status: "verified",
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: queueModerator.id,
+        internal_reviewer_notes: "PRIVATE REVIEWER NOTES MARKER",
+        evidence_objects: [{ name: "PRIVATE VERIFIED EVIDENCE MARKER.pdf" }],
+      })
+      .select("id")
+      .single();
+    if (verifiedError || !verifiedRecord) throw new Error("Public listing verified fixture setup failed.");
+
+    const { data: publicProperty, error: publicPropertyError } = await admin
+      .from("properties")
+      .insert({
+        provider_profile_id: queueProviderProfile.id,
+        location_id: queueLocation.id,
+        locality_label: "Public locality",
+        address_text: "PRIVATE EXACT ADDRESS MARKER",
+        latitude: -7.123456,
+        longitude: 144.123456,
+        title: "CI Public Eligible Property",
+        description: "Public description for integration test",
+        property_type: "guesthouse",
+        price_amount: 250,
+        currency_code: "PGK",
+        pricing_basis: "per_night",
+        capacity: 4,
+        availability_notes: "Contact provider for availability",
+        check_in_instructions: "PRIVATE CHECK-IN INSTRUCTIONS MARKER",
+        operational_contact_instructions: "PRIVATE OPERATIONS MARKER",
+        moderation_status: "approved",
+        publication_status: "active",
+      })
+      .select("id")
+      .single();
+    if (publicPropertyError || !publicProperty) throw new Error("Public eligible property fixture setup failed.");
+
+    const { data: amenity, error: amenityError } = await admin
+      .from("amenities")
+      .insert({ name: "CI Wi-Fi", slug: "ci-wifi", is_active: true })
+      .select("id")
+      .single();
+    if (amenityError || !amenity) throw new Error("Public amenity fixture setup failed.");
+
+    const { error: propertyAmenityError } = await admin.from("property_amenities").insert({
+      property_id: publicProperty.id,
+      amenity_id: amenity.id,
+    });
+    if (propertyAmenityError) throw new Error("Public property amenity fixture setup failed.");
 
     const { error: verificationError } = await admin.from("verification_records").insert({
       provider_profile_id: queueProviderProfile.id,
@@ -201,6 +265,95 @@ Deno.test("local Auth integration: fresh roles, revocation, profile status and f
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
+
+    // Public discovery RPCs must work with an anonymous key and return only the explicit allowlist.
+    const anonymous = createClient(url, anonKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
+    const publicListResult = await anonymous.rpc("cityhaus_public_listings", {
+      p_location_id: null,
+      p_property_type: null,
+      p_amenity_ids: null,
+      p_limit: 50,
+      p_offset: 0,
+    });
+    if (publicListResult.error || !Array.isArray(publicListResult.data)) {
+      throw new Error("Anonymous public listing search RPC failed: " + (publicListResult.error?.message ?? "invalid result"));
+    }
+    const publicListing = (publicListResult.data as Array<Record<string, unknown>>)
+      .find((item) => item.id === publicProperty.id);
+    if (!publicListing) throw new Error("Verified approved active property was not publicly discoverable.");
+    if ((publicListResult.data as Array<Record<string, unknown>>).some((item) => item.id === queueProperty.id)) {
+      throw new Error("Submitted inactive property appeared in public discovery.");
+    }
+
+    const publicDetailResult = await anonymous.rpc("cityhaus_public_listing_detail", {
+      p_property_id: publicProperty.id,
+    });
+    if (publicDetailResult.error || !publicDetailResult.data) {
+      throw new Error("Anonymous public listing detail RPC failed.");
+    }
+    const publicPayload = JSON.stringify(publicDetailResult.data);
+    for (const privateMarker of [
+      "PRIVATE EXACT ADDRESS MARKER",
+      "PRIVATE PROFILE EMAIL MARKER",
+      "PRIVATE PROFILE PHONE MARKER",
+      "PRIVATE LEGAL ENTITY MARKER",
+      "PRIVATE CHECK-IN INSTRUCTIONS MARKER",
+      "PRIVATE OPERATIONS MARKER",
+      "PRIVATE REVIEWER NOTES MARKER",
+      "PRIVATE VERIFIED EVIDENCE MARKER",
+    ]) {
+      if (publicPayload.includes(privateMarker)) {
+        throw new Error("Public listing projection leaked a private field: " + privateMarker);
+      }
+    }
+    const providerProjection = publicDetailResult.data.provider as Record<string, unknown>;
+    if (
+      providerProjection.display_name !== "CI Queue Provider" ||
+      providerProjection.email !== "public-contact@example.invalid" ||
+      providerProjection.phone !== "+67570000001"
+    ) {
+      throw new Error("Explicitly published provider contact fields were not projected correctly.");
+    }
+
+    const locationCatalogue = await anonymous.rpc("cityhaus_public_locations");
+    if (locationCatalogue.error || !(locationCatalogue.data as Array<Record<string, unknown>>)
+      .some((item) => item.id === queueLocation.id)) {
+      throw new Error("Anonymous active location catalogue failed.");
+    }
+    const amenityCatalogue = await anonymous.rpc("cityhaus_public_amenities");
+    if (amenityCatalogue.error || !(amenityCatalogue.data as Array<Record<string, unknown>>)
+      .some((item) => item.id === amenity.id)) {
+      throw new Error("Anonymous active amenity catalogue failed.");
+    }
+    const filteredListings = await anonymous.rpc("cityhaus_public_listings", {
+      p_location_id: queueLocation.id,
+      p_property_type: "guesthouse",
+      p_amenity_ids: [amenity.id],
+      p_limit: 50,
+      p_offset: 0,
+    });
+    if (filteredListings.error || !(filteredListings.data as Array<Record<string, unknown>>)
+      .some((item) => item.id === publicProperty.id)) {
+      throw new Error("Public location, property type and amenity filters failed.");
+    }
+
+    // A newer rejected terminal verification overrides an earlier verified outcome.
+    const { error: rejectedVerificationError } = await admin.from("verification_records").insert({
+      provider_profile_id: queueProviderProfile.id,
+      verification_type: "individual",
+      status: "rejected",
+      reviewed_at: new Date(Date.now() + 1000).toISOString(),
+      reviewed_by: queueModerator.id,
+    });
+    if (rejectedVerificationError) throw new Error("Latest rejected verification fixture failed.");
+    const hiddenAfterRejection = await anonymous.rpc("cityhaus_public_listing_detail", {
+      p_property_id: publicProperty.id,
+    });
+    if (hiddenAfterRejection.error || hiddenAfterRejection.data !== null) {
+      throw new Error("Latest rejected verification did not remove the provider listing from public discovery.");
+    }
 
     const queueResponse = await callQueue(queueModerator.accessToken, "GET");
     if (!queueResponse.ok) throw new Error("Moderator could not read the shared queue.");
