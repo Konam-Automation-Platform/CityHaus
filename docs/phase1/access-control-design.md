@@ -1,6 +1,6 @@
 # CityHaus Phase 1 — Access-Control Design (Pre-implementation)
 
-**Status:** Design baseline for review; not an authorization implementation  
+**Status:** Accepted access-control baseline; local-only implementation in progress  
 **Scope:** Local/repository-only design for the approved Phase 1 schema  
 **Prerequisite:** I-1 closed schema and lifecycle-integrity CI passed (run #15)  
 **Hosted boundary:** No hosted Supabase access, migration, policy, grant, Auth, Storage, secret, or deployment change is authorized.
@@ -166,7 +166,7 @@ The following must be resolved explicitly or kept disabled:
 1. Moderator privacy: guest contact details remain denied; decide whether any exceptional disclosure workflow is ever needed. Confirm the proposed conflict-of-interest exclusions.
 2. Shared queue operations: the queue/claim model is decided; implementation must prove atomic first-claim-wins, current-claimant-only release and cross-case isolation.
 3. Administrator scope: exact additional operations; administrator membership does not grant moderator queue access, guest/report/evidence access or broad audit access.
-4. Public projection: confirm whether address text, precise coordinates, image metadata and operational instructions may be public.
+4. Public projection: resolved for Phase 1 implementation — omit address text, precise coordinates, check-in/check-out instructions and operational contact instructions. Allow only explicitly populated provider public contact channels. Eligible property image metadata/object paths may be listed, while public bucket and Storage policies remain a separate implementation batch.
 5. Guest token lifecycle: expiry duration, revocation rules, response fields and rate-limit thresholds.
 6. Provider workflow: exact permitted submission/withdrawal transitions and atomic hide/re-review behavior.
 7. Evidence review: reviewer download/preview rights, access logging and redaction.
@@ -185,7 +185,7 @@ The following must be resolved explicitly or kept disabled:
 7. Independently review the diff, tests, privilege inventory and failure behavior.
 8. Obtain explicit approval before any hosted migration, Auth/Storage configuration, secret changes, deployment or merge.
 
-**Current decision:** The staff-role architecture is resolved in `docs/phase1/authorization-contract.md`. The shared moderator queue and case-claim model are resolved in `docs/phase1/staff-operation-matrix.md`; the local schema now stores claim ownership/timestamp on the existing three case tables. A pure fail-closed role parser and Node denial tests are now prepared. Continue with local-only authorization test harness and policy design. Do not add role tables, RLS staff-role checks, RPCs, production Edge Functions, Storage buckets/policies or hosted changes under this document alone.
+**Current decision and implementation status:** Staff roles use fresh Supabase Auth `getUser()` and server-controlled `app_metadata.cityhaus_roles`. Shared review queues, atomic claim/release, administrator force-release, the authenticated local review-queue Edge Function and their local integration tests are implemented on `main`. Public discovery is now implemented as narrowly allowlisted anonymous RPCs for eligible listing search/detail and active location/amenity catalogues. Public eligibility requires an approved and active property, active provider account, active location and latest reviewed terminal verification status of `verified`. Public RPCs do not grant anonymous base-table reads. Local CI is the acceptance gate. No hosted migration, Storage bucket/policy or deployment has been performed.
 
 
 ## 12. Accepted staff-role architecture
