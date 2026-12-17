@@ -30,11 +30,9 @@ The applicable parent and structure requirements are listed in [INHERITED_POLICI
 
 ## 4. AI agents and automation
 
-The KAP operating boundary for this project is **BRANCH_AND_PR** unless a more restrictive project-specific control applies.
+**Standing project permission level: Not yet assigned.** KAP governance requires each project to identify its own permitted automation level; the `BRANCH_AND_PR` level approved for KonamCAD is project-specific and is not automatically extended to this repository. This document does not grant a standing agent permission level. For this governance rollout, changes are proposed through a branch and pull request only.
 
-Agents may inspect, analyze, plan and implement approved in-scope changes; create topic branches; commit and push; open/update pull requests; run tests; review their own work separately; and report verification evidence.
-
-Agents must not merge pull requests without separate explicit owner approval for that specific merge. Agents must not publish releases, deploy production, perform destructive changes, apply hosted migrations, spend money, enter contracts, change legal/licensing positions, or materially expand scope without the applicable explicit approval.
+Until the project authority records a permission boundary, agents may inspect and analyze project materials and prepare proposed changes when explicitly tasked. Any implementation, repository write, merge, deployment, migration or other consequential action must remain within a separately confirmed task-specific authorization. As an interim safeguard, agents must not merge pull requests without separate explicit owner approval for that specific merge. Agents must not publish releases, deploy production, perform destructive changes, apply hosted migrations, spend money, enter contracts, change legal/licensing positions, or materially expand scope without the applicable explicit approval.
 
 Use least-privilege credentials, keep secrets and personal data out of prompts/logs/commits, preserve audit evidence, and stop/escalate when instructions conflict or results cannot be verified.
 
