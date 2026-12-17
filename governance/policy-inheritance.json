@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "project": {
+    "name": "CityHaus",
+    "repository": "Konam-Automation-Platform/CityHaus",
+    "structure": "Konam Automation Platform"
+  },
+  "governance_documents": {
+    "project_governance": "docs/governance/PROJECT_GOVERNANCE.md",
+    "inherited_policies": "docs/governance/INHERITED_POLICIES.md"
+  },
+  "inherited_policies": [
+    {
+      "id": "KONAM-CHARTER-001",
+      "version": "1.0"
+    },
+    {
+      "id": "KONAM-POL-001",
+      "version": "1.0"
+    },
+    {
+      "id": "KONAM-GOV-002",
+      "version": "1.0"
+    },
+    {
+      "id": "KONAM-POL-002",
+      "version": "1.0"
+    },
+    {
+      "id": "KONAM-GOV-003",
+      "version": "1.0"
+    },
+    {
+      "id": "KAP-GOV-001",
+      "version": "1.0"
+    },
+    {
+      "id": "KAP-GOV-002",
+      "version": "1.0"
+    }
+  ]
+}
