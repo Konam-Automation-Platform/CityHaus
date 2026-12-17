@@ -1,0 +1,17 @@
+name: Governance policy compliance
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  policy-inheritance:
+    name: Verify inherited KONAM and KAP policies
+    uses: Konam-Automation-Platform/automation-business-control-centre/.github/workflows/verify-policy-inheritance.yml@main
+    with:
+      manifest-path: governance/policy-inheritance.json

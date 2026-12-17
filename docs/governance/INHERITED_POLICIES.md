@@ -48,3 +48,13 @@ These establish the KAP-specific operating model, AI-agent boundaries, project/r
 ## 6. Open governance assignments
 
 Named project owners, formal approval roles, financial thresholds and review cadence must be confirmed by the relevant authority. Until assigned, mark them unassigned and escalate decisions requiring that authority rather than inventing it.
+
+
+## KAP structure policies
+
+This project also inherits the following KAP structure-level governance documents:
+
+| Policy ID | Version | Authoritative source |
+|---|---:|---|
+| KAP-GOV-001 | 1.0 | [KAP Inherited Policies](https://github.com/Konam-Automation-Platform/automation-business-control-centre/blob/main/docs/governance/INHERITED_POLICIES.md) |
+| KAP-GOV-002 | 1.0 | [KAP Structure Governance](https://github.com/Konam-Automation-Platform/automation-business-control-centre/blob/main/docs/governance/STRUCTURE_GOVERNANCE.md) |
