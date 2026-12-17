@@ -66,3 +66,8 @@ Please ensure changes are mobile-friendly and maintain the simple UX for PNG use
 
 License
 MIT License
+
+## Governance
+
+- [Project Governance](docs/governance/PROJECT_GOVERNANCE.md)
+- [Inherited KONAM and KAP Policies](docs/governance/INHERITED_POLICIES.md)
